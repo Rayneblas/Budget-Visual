@@ -47,12 +47,17 @@
       margin-bottom: 28px;
     }
     .year-switch { display: flex; align-items: center; gap: 12px; }
-    .year-switch button {
+    /* ‹ and › are links to the previous/next year */
+    .year-arrow {
       width: 36px; height: 36px; border-radius: 10px;
       border: 1px solid var(--line); background: #fff; color: var(--muted);
-      font-size: 1.1rem; cursor: pointer;
+      font-size: 1.1rem; text-decoration: none;
+      display: grid; place-items: center;
     }
-    .year-switch button:hover { background: var(--brand-soft); color: var(--brand); }
+    .year-arrow:not([aria-disabled]):hover { background: var(--brand-soft); color: var(--brand); }
+    .year-arrow:focus-visible { outline: 3px solid #c7d2fe; outline-offset: 2px; }
+    /* At the first/last allowed year: grayed out, with a tooltip saying why */
+    .year-arrow[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
     .year { font-size: 2rem; font-weight: 700; letter-spacing: -0.02em; }
     .year-stats { display: flex; gap: 32px; }
     .year-stats .label {
@@ -68,7 +73,6 @@
     }
     /* 4 columns on desktop (2 on tablets and 1 on phones, see the bottom of this file) */
     .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
-    .no-months { color: var(--muted); margin: 0; }
 
     .month {
       display: block;
@@ -136,6 +140,26 @@
     }
     .btn:hover { background: #4338ca; }
 
+    /* ---------- Small month buttons ("Jan", "Feb", ...) that open the setup page ---------- */
+    .month-pills { display: flex; flex-wrap: wrap; gap: 8px; } /* wraps onto more lines on phones */
+    .welcome .month-pills { justify-content: center; }
+    .pill {
+      padding: 6px 13px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: #fff;
+      color: var(--text);
+      font-size: 0.85rem;
+      font-weight: 500;
+      text-decoration: none;
+    }
+    .pill:hover { border-color: #c7d2fe; background: var(--brand-soft); color: var(--brand); }
+    .pill:focus-visible { outline: 3px solid #c7d2fe; outline-offset: 2px; }
+    .pick-label { margin: 0 0 10px; font-size: 0.82rem; color: var(--muted); }
+    .welcome .pick-label { margin-top: 28px; margin-bottom: 10px; }
+    /* "Set up another month:" row under the month grid */
+    .more-months { margin-top: 28px; }
+
     /* ---------- Smaller screens ---------- */
     /* Tablets: 2 columns */
     @media (max-width: 900px) { .grid { grid-template-columns: repeat(2, 1fr); } }
@@ -167,41 +191,104 @@
 
     // Today's month as "YYYY-MM", e.g. "2026-11" (padStart turns "9" into "09")
     const now = new Date();
-    const CURRENT_MONTH = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    const CURRENT_YEAR = now.getFullYear();
+    const CURRENT_MONTH = `${CURRENT_YEAR}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 
-    // The year shown in the year card. The arrows will change this later.
-    const shownYear = now.getFullYear();
-
-    // Placeholder until switching years is built
-    function changeYear() {
-      alert("Switching years is coming soon!");
-    }
+    // "2027-01" style month for a year and a month number (1-12)
+    const monthKey = (year, monthNumber) => `${year}-${String(monthNumber).padStart(2, "0")}`;
 
     // HTML for the "This month" badge, or nothing for other months
     function badgeFor(month) {
       return month === CURRENT_MONTH ? `<span class="badge">This month</span>` : "";
     }
 
-    // The year card: year with arrows, plus totals worked out from the data
-    function yearCard(year, budgets) {
+    // ---------- Which year to show ----------
+
+    // The years the arrows can reach:
+    //   earliest = the oldest budget's year, or this year if that's earlier
+    //   latest   = next year, or the newest budget's year if that's later
+    // Only real budgets count, not the "Not set up" months /budgets adds.
+    function allowedYears(budgets) {
+      const years = budgets.filter(b => b.set_up).map(b => Number(b.month.slice(0, 4)));
+      return {
+        min: Math.min(CURRENT_YEAR, ...years),
+        max: Math.max(CURRENT_YEAR + 1, ...years)
+      };
+    }
+
+    // The year from the URL (/?year=2027), or this year if it's missing,
+    // isn't 4 digits, or is outside the allowed range
+    function yearFromUrl(range) {
+      const text = new URLSearchParams(location.search).get("year") || "";
+      const year = Number(text);
+      if (!/^\d{4}$/.test(text) || year < range.min || year > range.max) return CURRENT_YEAR;
+      return year;
+    }
+
+    // ‹ or › : a link to that year, or grayed out (not a link) at either end
+    function yearArrow(symbol, targetYear, enabled, label, disabledTip) {
+      if (!enabled) {
+        return `<a class="year-arrow" aria-disabled="true" role="link" aria-label="${label}"
+                   title="${disabledTip}">${symbol}</a>`;
+      }
+      return `<a class="year-arrow" href="/?year=${targetYear}" aria-label="${label} (${targetYear})">${symbol}</a>`;
+    }
+
+    // The year card: year with arrows, plus totals worked out from the data.
+    // With no budgets in the year, all three stats show "–".
+    function yearCard(year, budgets, range) {
       const tracked = budgets.filter(b => b.set_up);              // months with a budget
       const spent = tracked.reduce((total, b) => total + b.spent, 0);
       const under = tracked.filter(b => b.spent <= b.spending_limit).length; // spending exactly the limit counts as under
-      const underText = tracked.length ? `${under} of ${tracked.length}` : "–";
+      const hasBudgets = tracked.length > 0;
 
       return `
         <section class="year-card">
           <div class="year-switch">
-            <button type="button" aria-label="Previous year" onclick="changeYear()">‹</button>
+            ${yearArrow("‹", year - 1, year > range.min, "Previous year", "No earlier budgets")}
             <div class="year">${year}</div>
-            <button type="button" aria-label="Next year" onclick="changeYear()">›</button>
+            ${yearArrow("›", year + 1, year < range.max, "Next year", "Can't plan further ahead yet")}
           </div>
           <div class="year-stats">
-            <div><div class="label">Spent this year</div><div class="value">${money.format(spent)}</div></div>
-            <div><div class="label">Months tracked</div><div class="value">${tracked.length}</div></div>
-            <div><div class="label">Under budget</div><div class="value">${underText}</div></div>
+            <div><div class="label">Spent this year</div><div class="value">${hasBudgets ? money.format(spent) : "–"}</div></div>
+            <div><div class="label">Months tracked</div><div class="value">${hasBudgets ? tracked.length : "–"}</div></div>
+            <div><div class="label">Under budget</div><div class="value">${hasBudgets ? `${under} of ${tracked.length}` : "–"}</div></div>
           </div>
         </section>
+      `;
+    }
+
+    // ---------- Month buttons ("Jan", "Feb", ...) ----------
+
+    // Small pill buttons linking to the setup page, one per month given.
+    // Used in the empty-year card and in "Set up another month" under the grid.
+    function monthPills(months) {
+      const pills = months.map(month => {
+        const [year, monthNumber] = month.split("-").map(Number);
+        const date = new Date(year, monthNumber - 1);
+        const short = date.toLocaleString("en-US", { month: "short" });
+        const full = date.toLocaleString("en-US", { month: "long", year: "numeric" });
+        return `<a class="pill" href="/setup/${month}" aria-label="Set up ${full}">${short}</a>`;
+      });
+      return `<div class="month-pills">${pills.join("")}</div>`;
+    }
+
+    // A year with no budgets yet: a card that starts one
+    function emptyYearCard(year) {
+      // January, or this month if the year shown is this year
+      const firstMonth = year === CURRENT_YEAR ? CURRENT_MONTH : monthKey(year, 1);
+      const firstLabel = new Date(year, Number(firstMonth.slice(5)) - 1)
+        .toLocaleString("en-US", { month: "long", year: "numeric" });
+      const allMonths = Array.from({ length: 12 }, (_, i) => monthKey(year, i + 1));
+
+      return `
+        <div class="welcome">
+          <h2>Begin your first budget for ${year}</h2>
+          <p>You haven't set up any months in ${year} yet.</p>
+          <a class="btn" href="/setup/${firstMonth}">Set up ${firstLabel}</a>
+          <p class="pick-label">Or pick a month:</p>
+          ${monthPills(allMonths)}
+        </div>
       `;
     }
 
@@ -262,8 +349,9 @@
     fetch("/budgets")
       .then(res => {
         // 401 = the login expired: go to the login page, then come back here
+        // (search keeps the ?year=... part)
         if (res.status === 401) {
-          window.location.href = "/login?next=" + encodeURIComponent(location.pathname);
+          window.location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search);
           return new Promise(() => {}); // stop here while the browser leaves the page
         }
         return res.json();
@@ -271,21 +359,43 @@
       .then(budgets => {
         const content = document.getElementById("content");
 
-        if (budgets.length === 0) {
+        // No budgets in any year: the welcome card. (/budgets always adds this
+        // month and next month as "Not set up", so check for real budgets.)
+        if (!budgets.some(b => b.set_up)) {
           content.innerHTML = welcomeCard();
           return;
         }
 
+        const range = allowedYears(budgets);
+        const year = yearFromUrl(range);
+        document.title = `${year} · Budget App`;
+
         // Only the months in the year being shown ("2026-..." for 2026)
-        const yearBudgets = budgets.filter(b => b.month.startsWith(`${shownYear}-`));
+        const yearBudgets = budgets.filter(b => b.month.startsWith(`${year}-`));
+
+        // A year with no budgets: the year card (stats show "–") and a card
+        // to begin one. The "Not set up" placeholder months don't count.
+        if (!yearBudgets.some(b => b.set_up)) {
+          content.innerHTML = yearCard(year, yearBudgets, range) + emptyYearCard(year);
+          return;
+        }
+
         const cards = yearBudgets.map(b => b.set_up ? monthCard(b) : notSetUpCard(b));
 
+        // Months of this year that aren't shown as a card yet
+        const shown = new Set(yearBudgets.map(b => b.month));
+        const otherMonths = Array.from({ length: 12 }, (_, i) => monthKey(year, i + 1))
+          .filter(month => !shown.has(month));
+
         content.innerHTML = `
-          ${yearCard(shownYear, yearBudgets)}
+          ${yearCard(year, yearBudgets, range)}
           <h2 class="section-title">Months</h2>
-          ${cards.length
-            ? `<section class="grid">${cards.join("")}</section>`
-            : `<p class="no-months">No months for ${shownYear} yet.</p>`}
+          <section class="grid">${cards.join("")}</section>
+          ${otherMonths.length ? `
+            <section class="more-months">
+              <p class="pick-label">Set up another month:</p>
+              ${monthPills(otherMonths)}
+            </section>` : ""}
         `;
       });
   </script>
