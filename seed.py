@@ -14,13 +14,15 @@ What it does, all in one transaction (if anything fails, nothing is saved):
    - one row in budgets
    - one row in planned_expenses per category, with position 0, 1, 2...
      in the current order (the order decides each category's chart color)
-   - one row in expenses per category with spending, because the sample
-     data only has a total per category, not individual purchases. Each one
-     is dated the 15th of its month with the note "Sample data".
+   - realistic purchases in expenses: each category's total is split into
+     2-4 purchases on different days, with notes like "Trader Joe's".
+     Rent, Insurance and Phone stay single payments. The purchases add up
+     to exactly the category's total, so the charts don't change.
 Months with no budget (None in SAMPLE_BUDGETS) are skipped.
 """
 import sys
 from datetime import date
+from decimal import Decimal
 
 import db
 
@@ -58,6 +60,55 @@ SAMPLE_BUDGETS = {
     # December hasn't been set up yet
     "2026-12": None,
 }
+
+
+# ---------- Turning each category's total into realistic purchases ----------
+
+# Categories paid once a month: (day of the month, note)
+SINGLE_PAYMENTS = {
+    "Rent": (1, "Rent"),
+    "Insurance": (5, "Car insurance"),
+    "Phone": (20, "Phone bill"),
+}
+
+# Notes for the other categories' purchases, used in this order
+PURCHASE_NOTES = {
+    "Groceries": ["Trader Joe's", "Safeway", "Farmers market", "Costco"],
+    "Fun": ["Concert", "Dinner out", "Movie tickets", "Bowling"],
+}
+
+# How to split a total into 2, 3 or 4 purchases (the shares add up to 1),
+# and which days of the month they happen on
+SPLITS = {
+    2: {"shares": [0.57, 0.43], "days": [8, 22]},
+    3: {"shares": [0.41, 0.33, 0.26], "days": [4, 13, 24]},
+    4: {"shares": [0.31, 0.27, 0.23, 0.19], "days": [3, 10, 17, 25]},
+}
+
+
+def sample_purchases(category, total, month):
+    """Split one category's total into purchases: a list of (date, amount, note).
+
+    The amounts are worked out in whole cents, and the last purchase gets
+    whatever is left over, so they always add up to exactly `total`.
+    """
+    year, month_number = map(int, month.split("-"))
+
+    if category in SINGLE_PAYMENTS:
+        day, note = SINGLE_PAYMENTS[category]
+        return [(date(year, month_number, day), Decimal(str(total)), note)]
+
+    # Bigger totals get more purchases: 4 from $300, 3 from $150, otherwise 2
+    count = 4 if total >= 300 else 3 if total >= 150 else 2
+    split = SPLITS[count]
+    notes = PURCHASE_NOTES.get(category, ["Purchase"] * count)
+
+    total_cents = round(total * 100)
+    cents = [round(total_cents * share) for share in split["shares"][:-1]]
+    cents.append(total_cents - sum(cents))  # the leftover, so the total is exact
+
+    return [(date(year, month_number, day), Decimal(c) / 100, notes[i % len(notes)])
+            for i, (day, c) in enumerate(zip(split["days"], cents))]
 
 
 def find_user_id(email):
@@ -107,18 +158,17 @@ def seed(user_id):
                 )
                 counts["planned_expenses"] += 1
 
-            # One expense per category for its total, dated the 15th of the month
-            year, month_number = map(int, month.split("-"))
-            spent_on = date(year, month_number, 15)
-            for category, amount in budget["actual"].items():
-                if amount <= 0:
+            # Each category's total, split into realistic purchases
+            for category, total in budget["actual"].items():
+                if total <= 0:
                     continue  # the expenses table only allows amounts above 0
-                cur.execute(
-                    "insert into expenses (budget_id, category, amount, spent_on, note) "
-                    "values (%s, %s, %s, %s, %s)",
-                    (budget_id, category, amount, spent_on, "Sample data"),
-                )
-                counts["expenses"] += 1
+                for spent_on, amount, note in sample_purchases(category, total, month):
+                    cur.execute(
+                        "insert into expenses (budget_id, category, amount, spent_on, note) "
+                        "values (%s, %s, %s, %s, %s)",
+                        (budget_id, category, amount, spent_on, note),
+                    )
+                    counts["expenses"] += 1
 
     # The connection has committed by this point
     counts["months"] = months_added
