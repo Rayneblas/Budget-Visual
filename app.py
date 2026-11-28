@@ -188,7 +188,16 @@ def month_dashboard(month):
     if not is_valid_month(month):
         abort(404)
     # The template reads the month from here to know which data to load
-    return render_template("index.html", month=month)
+    return render_template("index.html", month=month, back_url=home_url_for(month))
+
+
+def home_url_for(month):
+    """The home page showing this month's year, e.g. "2027-03" -> "/?year=2027".
+
+    Used by the "← All months" and Cancel links, so they go back to the
+    right year instead of always to this year.
+    """
+    return f"/?year={month[:4]}"
 
 
 def month_label_for(month):
@@ -295,7 +304,8 @@ def setup(month):
         heading = f"Set up your {month_label_for(month)} budget"
 
     return render_template("setup.html", month=month, heading=heading,
-                           existing=existing, previous=previous)
+                           existing=existing, previous=previous,
+                           back_url=home_url_for(month))
 
 
 # ---------- Data (JSON) ----------

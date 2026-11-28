@@ -1,6 +1,7 @@
 {# Shared banner. Pages add it with an include tag for "banner.html"
    and also link static/banner.css for its styles.
    Set show_back_link to true to show the "← All months" link.
+   It goes to back_url if the page passes one (e.g. "/?year=2027"), otherwise "/".
    current_email comes from auth.py; when someone is logged in, their
    email and a "Log out" button appear on the right.
    (This is a Jinja comment, so Flask removes it before sending the page.) #}
@@ -8,7 +9,7 @@
   <div class="banner-inner">
     <div>
       {% if show_back_link %}
-        <a class="back-link" href="/">← All months</a>
+        <a class="back-link" href="{{ back_url or '/' }}">← All months</a>
       {% endif %}
       <div class="banner-brand">
         <!-- Simple two-ring logo, matching the dashboard chart -->
