@@ -440,47 +440,162 @@ def summary(month):
     })
 
 
-@app.route("/budgets/<month>/expenses", methods=["POST"])
+# ---------- Expenses: list, add, edit, delete ----------
+#
+# Every expense route starts with find_budget(month), which only finds the
+# logged-in user's budget. Expenses are then only read or changed through
+# that budget's id, so nobody can see or change another person's expenses,
+# even by guessing an expense id.
+
+NOTE_MAX_LENGTH = 200
+
+
+def expense_not_found():
+    """The reply when an expense id doesn't belong to this user's month."""
+    return jsonify({"error": "Expense not found"}), 404
+
+
+def default_spent_on(month):
+    """The date for an expense with no date: today in the current month, else the 1st."""
+    this_month, _ = current_and_next_month()
+    if month == this_month:
+        return date.today()
+    year, month_number = map(int, month.split("-"))
+    return date(year, month_number, 1)
+
+
+def validate_expense(body, budget, month):
+    """Check an expense sent by the browser, for adding or editing.
+
+    Returns (error, expense):
+    - error is a message to show, or None if everything is OK
+    - expense is {"amount", "category", "spent_on", "note"}, ready to save
+    """
+    # Amount: a real number above 0, rounded to cents
+    raw_amount = body.get("amount")
+    try:
+        if isinstance(raw_amount, bool):  # JSON true/false would otherwise count as 1/0
+            raise ValueError
+        amount = round(float(raw_amount), 2)
+    except (TypeError, ValueError):
+        return "Amount must be a number.", None
+    if not math.isfinite(amount):  # float() also accepts "inf" and "nan"
+        return "Amount must be a number.", None
+    if amount <= 0:
+        return "Amount must be greater than zero.", None
+
+    # Category: must be one of this month's planned categories
+    category = body.get("category")
+    categories = [row["category"] for row in planned_categories(budget["id"])]
+    if category not in categories:
+        return "Pick a valid category.", None
+
+    # Date: optional "YYYY-MM-DD", and it has to fall inside this month
+    date_text = text_of(body.get("spent_on"))
+    if date_text == "":
+        spent_on = default_spent_on(month)
+    else:
+        try:
+            spent_on = datetime.strptime(date_text, "%Y-%m-%d").date()
+        except ValueError:
+            return "Enter a valid date.", None
+        if spent_on.strftime("%Y-%m") != month:
+            return f"Pick a date in {month_label_for(month)}.", None
+
+    # Note: optional, at most 200 characters. An empty note is saved as NULL.
+    note = text_of(body.get("note"))
+    if len(note) > NOTE_MAX_LENGTH:
+        return f"Keep the note under {NOTE_MAX_LENGTH} characters.", None
+
+    return None, {"amount": amount, "category": category,
+                  "spent_on": spent_on, "note": note or None}
+
+
+def expense_json(row):
+    """An expense row in the shape the dashboard uses (money as a number, date as text)."""
+    return {"id": row["id"], "category": row["category"], "amount": to_float(row["amount"]),
+            "spent_on": row["spent_on"].isoformat(), "note": row["note"]}
+
+
+@app.route("/budgets/<month>/expenses")
 @auth.login_required
-def add_expense(month):
-    """Record an expense in one of this month's categories."""
-    # find_budget() only looks at this user's budgets, so you can't add
-    # expenses to someone else's month
+def list_expenses(month):
+    """All of this month's expenses, newest first."""
     budget = find_budget(month) if is_valid_month(month) else None
     if budget is None:
         return no_budget()
 
-    body = request.get_json(silent=True) or {}
-    category = body.get("category")
-    note = text_of(body.get("note"))
+    # Only this budget's expenses. Newest date first; for the same date, the
+    # one added last (highest id) first.
+    rows = db.query(
+        "select id, category, amount, spent_on, note from expenses "
+        "where budget_id = %s order by spent_on desc, id desc",
+        (budget["id"],))
+    return jsonify([expense_json(row) for row in rows])
 
-    try:
-        amount = round(float(body.get("amount")), 2)
-    except (TypeError, ValueError):
-        return jsonify({"error": "Amount must be a number."}), 400
-    if not math.isfinite(amount):  # float() also accepts "inf" and "nan"
-        return jsonify({"error": "Amount must be a number."}), 400
-    if amount <= 0:
-        return jsonify({"error": "Amount must be greater than zero."}), 400
 
-    # The category has to be one of this month's planned categories
-    categories = [row["category"] for row in planned_categories(budget["id"])]
-    if category not in categories:
-        return jsonify({"error": "Pick a valid category."}), 400
+@app.route("/budgets/<month>/expenses", methods=["POST"])
+@auth.login_required
+def add_expense(month):
+    """Record an expense in one of this month's categories."""
+    budget = find_budget(month) if is_valid_month(month) else None
+    if budget is None:
+        return no_budget()
 
-    # Date it today if this is the current month. For another month, use its
-    # 1st, so the expense still falls inside that month.
-    this_month, _ = current_and_next_month()
-    spent_on = date.today() if month == this_month else date(*map(int, month.split("-")), 1)
+    error, e = validate_expense(request.get_json(silent=True) or {}, budget, month)
+    if error:
+        return jsonify({"error": error}), 400
 
-    # Save it. An empty note is stored as NULL (no note).
     row = db.query(
         "insert into expenses (budget_id, category, amount, spent_on, note) "
-        "values (%s, %s, %s, %s, %s) returning id",
-        (budget["id"], category, amount, spent_on, note or None), one=True)
+        "values (%s, %s, %s, %s, %s) "
+        "returning id, category, amount, spent_on, note",
+        (budget["id"], e["category"], e["amount"], e["spent_on"], e["note"]), one=True)
     db.get_db().commit()  # make sure it's saved before telling the browser it worked
+    return jsonify(expense_json(row)), 201
 
-    return jsonify({"id": row["id"], "category": category, "amount": amount, "note": note}), 201
+
+@app.route("/budgets/<month>/expenses/<int:expense_id>", methods=["PATCH"])
+@auth.login_required
+def edit_expense(month, expense_id):
+    """Change an expense's amount, category, date and note."""
+    budget = find_budget(month) if is_valid_month(month) else None
+    if budget is None:
+        return no_budget()
+
+    error, e = validate_expense(request.get_json(silent=True) or {}, budget, month)
+    if error:
+        return jsonify({"error": error}), 400
+
+    # "and budget_id = %s" means only an expense in THIS user's month can
+    # match. Someone else's expense id matches nothing, so no row changes.
+    row = db.query(
+        "update expenses set amount = %s, category = %s, spent_on = %s, note = %s "
+        "where id = %s and budget_id = %s "
+        "returning id, category, amount, spent_on, note",
+        (e["amount"], e["category"], e["spent_on"], e["note"], expense_id, budget["id"]), one=True)
+    if row is None:
+        return expense_not_found()
+    db.get_db().commit()
+    return jsonify(expense_json(row))
+
+
+@app.route("/budgets/<month>/expenses/<int:expense_id>", methods=["DELETE"])
+@auth.login_required
+def delete_expense(month, expense_id):
+    """Delete an expense."""
+    budget = find_budget(month) if is_valid_month(month) else None
+    if budget is None:
+        return no_budget()
+
+    # Same ownership check as editing: the id must be in this user's month
+    row = db.query(
+        "delete from expenses where id = %s and budget_id = %s returning id",
+        (expense_id, budget["id"]), one=True)
+    if row is None:
+        return expense_not_found()
+    db.get_db().commit()
+    return jsonify({"deleted": row["id"]})
 
 
 if __name__ == "__main__":

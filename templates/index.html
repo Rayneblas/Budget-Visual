@@ -121,6 +121,15 @@
     }
     .form-error { color: var(--bad); font-size: 0.85rem; margin: 0 0 12px; min-height: 1em; }
     .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    /* Red "Delete" text button, pushed to the left edge of the dialog (edit mode only) */
+    .btn-delete {
+      margin-right: auto;
+      background: transparent;
+      color: var(--bad);
+      padding-left: 4px;
+      padding-right: 4px;
+    }
+    .btn-delete:hover { text-decoration: underline; }
 
     /* ---------- Cards ---------- */
     .card {
@@ -224,6 +233,69 @@
     .under { color: var(--good); }
     .even { color: var(--muted); }
 
+    /* ---------- Category name: a button that opens its list of purchases ---------- */
+    .cat-toggle {
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: none;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      cursor: pointer;
+      text-align: left;
+    }
+    .cat-toggle:focus-visible { outline: 3px solid #c7d2fe; outline-offset: 3px; border-radius: 6px; }
+    .chevron { width: 18px; font-size: 1.05rem; line-height: 1; color: #4b5563; }
+    .count {
+      margin-left: 8px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: #f3f4f6;
+      color: var(--muted);
+      font-size: 0.72rem;
+      font-weight: 500;
+    }
+
+    /* ---------- Purchases under an opened category ---------- */
+    .purchases-row td { padding: 0 0 12px; white-space: normal; }
+    .purchases {
+      margin-left: 24px;          /* indented under the category name */
+      padding: 2px 12px;
+      background: #f9fafb;
+      border-radius: 10px;
+      font-size: 0.85rem;
+    }
+    .purchases ul { list-style: none; margin: 0; padding: 0; }
+    /* Each purchase: date | note | amount | edit button */
+    .purchases li {
+      display: grid;
+      grid-template-columns: 52px 1fr auto 28px;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 0;
+      border-top: 1px solid var(--line);
+    }
+    .purchases li:first-child { border-top: none; }
+    .p-date { color: var(--muted); }
+    .p-note { overflow-wrap: anywhere; } /* long notes wrap instead of widening the table */
+    .p-note.muted, .no-purchases { color: var(--muted); }
+    .p-amount { text-align: right; font-variant-numeric: tabular-nums; }
+    .no-purchases { margin: 0; padding: 9px 0; }
+    .edit-btn {
+      width: 28px;
+      height: 28px;
+      display: grid;
+      place-items: center;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .edit-btn:hover { background: #eef2ff; color: var(--accent-hover); }
+    .edit-btn:focus-visible { outline: 3px solid #c7d2fe; }
+
     /* ---------- Phone-sized screens ---------- */
     @media (max-width: 760px) {
       .layout { grid-template-columns: 1fr; }
@@ -235,6 +307,8 @@
       th { font-size: 0.65rem; }
       th.num, td.num { padding-left: 8px; }
       .dot { margin-right: 6px; }
+      .purchases { margin-left: 8px; padding: 2px 8px; font-size: 0.8rem; }
+      .purchases li { grid-template-columns: 44px 1fr auto 28px; gap: 8px; }
     }
   </style>
 </head>
@@ -256,8 +330,10 @@
     </div>
 
     <dialog id="expense-dialog">
+      <!-- One dialog for both adding and editing; the script changes the
+           title and buttons to match -->
       <form id="expense-form" novalidate>
-        <h2>Add expense</h2>
+        <h2 id="expense-dialog-title">Add expense</h2>
         <div class="field">
           <label for="expense-amount">Amount</label>
           <input id="expense-amount" name="amount" type="number" inputmode="decimal"
@@ -268,13 +344,19 @@
           <select id="expense-category" name="category" required></select>
         </div>
         <div class="field">
+          <!-- min and max are set by the script to the first and last day of this month -->
+          <label for="expense-date">Date</label>
+          <input id="expense-date" name="spent_on" type="date" required>
+        </div>
+        <div class="field">
           <label for="expense-note">Note <span style="color:var(--muted);font-weight:400">(optional)</span></label>
-          <input id="expense-note" name="note" type="text" placeholder="e.g. Trader Joe's">
+          <input id="expense-note" name="note" type="text" maxlength="200" placeholder="e.g. Trader Joe's">
         </div>
         <p class="form-error" id="expense-error"></p>
         <div class="dialog-actions">
+          <button class="btn btn-delete" type="button" id="expense-delete" hidden>Delete</button>
           <button class="btn btn-secondary" type="button" id="expense-cancel">Cancel</button>
-          <button class="btn btn-primary" type="submit">Add expense</button>
+          <button class="btn btn-primary" type="submit" id="expense-submit">Add expense</button>
         </div>
       </form>
     </dialog>
@@ -350,24 +432,37 @@
       return new Date(year, month - 1).toLocaleString("en-US", { month: "long", year: "numeric" });
     }
 
-    // Makes text safe to put inside HTML: "<b>Rent</b>" shows as those exact
-    // characters instead of bold text. Category names are typed by users, so
-    // they must never be run as HTML.
-    function escapeHtml(text) {
-      return String(text)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
+    // Makes a page element. Text goes in with textContent, which always
+    // shows it as plain text: category names and notes are typed by users,
+    // so they must never be run as HTML (a note like "<b>hi</b>" shows as-is).
+    function make(tag, className, text) {
+      const el = document.createElement(tag);
+      if (className) el.className = className;
+      if (text !== undefined) el.textContent = text;
+      return el;
+    }
+
+    // A right-aligned money cell for the breakdown table
+    function moneyCell(value) {
+      return make("td", "num", money.format(value));
     }
 
     // Shows how far over or under the plan a category is
     function differenceCell(planned, actual) {
       const diff = actual - planned;
-      if (diff > 0) return `<td class="num over">${money.format(diff)} over</td>`;
-      if (diff < 0) return `<td class="num under">${money.format(-diff)} under</td>`;
-      return `<td class="num even">On plan</td>`;
+      if (diff > 0) return make("td", "num over", `${money.format(diff)} over`);
+      if (diff < 0) return make("td", "num under", `${money.format(-diff)} under`);
+      return make("td", "num even", "On plan");
+    }
+
+    // Two digits: 7 -> "07"
+    const pad = n => String(n).padStart(2, "0");
+
+    // Turns "2026-11-15" into "Nov 15". (The date is split by hand, because
+    // new Date("2026-11-15") would read it as UTC and could show Nov 14.)
+    function formatDay(dateString) {
+      const [year, month, day] = dateString.split("-").map(Number);
+      return new Date(year, month - 1, day).toLocaleDateString("en-US", { month: "short", day: "numeric" });
     }
 
     // Whole dollars when there are no cents ("$300"), otherwise cents ("$12.50").
@@ -451,16 +546,29 @@
     const MONTH = document.body.dataset.month;
     let chart = null; // created on first render, updated afterwards
 
+    // Names of the categories whose purchase lists are open. Kept between
+    // reloads, so lists stay open after adding, editing or deleting.
+    const openCategories = new Set();
+
     // The title uses the month from the URL, so it's right even before data loads.
     // ("Budget App" is now in the banner, so the page title is the month itself.)
     document.getElementById("month-title").textContent = formatMonth(MONTH);
 
+    // The login expired: go to the login page, then come back to this month
+    function goToLogin() {
+      window.location.href = "/login?next=" + encodeURIComponent(location.pathname);
+    }
+
+    // Loads the month's summary and its list of expenses at the same time,
+    // then draws everything. Called on page load and after every change.
     function loadSummary() {
-      return fetch(`/budgets/${MONTH}/summary`)
-        .then(res => {
-          if (res.status === 401) {
-            // The login expired: go to the login page, then come back to this month
-            window.location.href = "/login?next=" + encodeURIComponent(location.pathname);
+      return Promise.all([
+        fetch(`/budgets/${MONTH}/summary`),
+        fetch(`/budgets/${MONTH}/expenses`)
+      ])
+        .then(([res, expensesRes]) => {
+          if (res.status === 401 || expensesRes.status === 401) {
+            goToLogin();
             return;
           }
           if (res.status === 404) {
@@ -474,11 +582,12 @@
             document.getElementById("no-budget").hidden = false;
             return;
           }
-          return res.json().then(render);
+          return Promise.all([res.json(), expensesRes.json()])
+            .then(([data, expenses]) => render(data, expenses));
         });
     }
 
-    function render(data) {
+    function render(data, expenses) {
         const limit = data.spending_limit;
         const totalPlanned = sum(data.planned);
         const totalSpent = sum(data.actual);
@@ -540,39 +649,184 @@
         });
 
         // ---------- Breakdown table ----------
-        document.getElementById("breakdown").innerHTML = data.categories.map((category, i) => `
-          <tr>
-            <td><span class="dot" style="background:${colors[i]}"></span>${escapeHtml(category)}</td>
-            <td class="num">${money.format(data.planned[i])}</td>
-            <td class="num">${money.format(data.actual[i])}</td>
-            ${differenceCell(data.planned[i], data.actual[i])}
-          </tr>
-        `).join("");
+        renderBreakdown(data, expenses, colors);
 
-        document.getElementById("totals").innerHTML = `
-          <tr>
-            <td>Total</td>
-            <td class="num">${money.format(totalPlanned)}</td>
-            <td class="num">${money.format(totalSpent)}</td>
-            ${differenceCell(totalPlanned, totalSpent)}
-          </tr>
-        `;
+        const totalsRow = make("tr");
+        totalsRow.append(make("td", null, "Total"), moneyCell(totalPlanned), moneyCell(totalSpent),
+                         differenceCell(totalPlanned, totalSpent));
+        document.getElementById("totals").replaceChildren(totalsRow);
     }
 
-    // ---------- Add expense ----------
+    // ---------- Breakdown table with expandable purchase lists ----------
+
+    // Each category gets two table rows:
+    //   1. the category row: a button with ▸/▾, the name and the number of purchases
+    //   2. a hidden row underneath, spanning all 4 columns, with its purchases
+    function renderBreakdown(data, expenses, colors) {
+      // Group the expenses by category: { "Groceries": [expense, ...], ... }
+      const byCategory = {};
+      data.categories.forEach(category => { byCategory[category] = []; });
+      expenses.forEach(expense => {
+        if (byCategory[expense.category]) byCategory[expense.category].push(expense);
+      });
+
+      const rows = [];
+      data.categories.forEach((category, i) => {
+        const purchases = byCategory[category];
+        const isOpen = openCategories.has(category);
+
+        // Row 2 first, because the button in row 1 needs to show and hide it
+        const listRow = make("tr", "purchases-row");
+        listRow.id = `purchases-${i}`;
+        listRow.hidden = !isOpen;
+        const listCell = make("td");
+        listCell.colSpan = 4;
+        listCell.append(purchaseList(category, purchases));
+        listRow.append(listCell);
+
+        // Row 1: the category name is a <button>, so it works with the keyboard too.
+        // aria-expanded tells screen readers whether its list is open.
+        const chevron = make("span", "chevron", isOpen ? "▾" : "▸");
+        chevron.setAttribute("aria-hidden", "true");
+        const dot = make("span", "dot");
+        dot.style.background = colors[i];
+        const toggle = make("button", "cat-toggle");
+        toggle.type = "button";
+        toggle.setAttribute("aria-expanded", String(isOpen));
+        toggle.setAttribute("aria-controls", listRow.id);
+        toggle.append(chevron, dot, make("span", null, category), make("span", "count", String(purchases.length)));
+        toggle.addEventListener("click", () => {
+          const open = toggle.getAttribute("aria-expanded") !== "true";
+          toggle.setAttribute("aria-expanded", String(open));
+          chevron.textContent = open ? "▾" : "▸";
+          listRow.hidden = !open;
+          if (open) openCategories.add(category); else openCategories.delete(category);
+        });
+
+        const nameCell = make("td");
+        nameCell.append(toggle);
+        const categoryRow = make("tr");
+        categoryRow.append(nameCell, moneyCell(data.planned[i]), moneyCell(data.actual[i]),
+                           differenceCell(data.planned[i], data.actual[i]));
+        rows.push(categoryRow, listRow);
+      });
+      document.getElementById("breakdown").replaceChildren(...rows);
+    }
+
+    // Small pencil icon for the edit buttons (fixed markup, no user text in it)
+    const PENCIL_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+      'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+
+    // The list of purchases shown when a category is opened
+    function purchaseList(category, purchases) {
+      const box = make("div", "purchases");
+      if (purchases.length === 0) {
+        box.append(make("p", "no-purchases", "No purchases yet"));
+        return box;
+      }
+      const list = make("ul");
+      purchases.forEach(expense => {
+        // Note text goes in with textContent (inside make), so it's never run as HTML
+        const note = expense.note ? make("span", "p-note", expense.note)
+                                  : make("span", "p-note muted", "No note");
+        const edit = make("button", "edit-btn");
+        edit.type = "button";
+        edit.innerHTML = PENCIL_ICON;
+        edit.setAttribute("aria-label", `Edit ${money.format(expense.amount)} ${category} expense`);
+        edit.addEventListener("click", () => openExpenseDialog(expense));
+
+        const item = make("li");
+        item.append(make("span", "p-date", formatDay(expense.spent_on)), note,
+                    make("span", "p-amount", money.format(expense.amount)), edit);
+        list.append(item);
+      });
+      box.append(list);
+      return box;
+    }
+
+    // ---------- Add / edit expense dialog ----------
     const dialog = document.getElementById("expense-dialog");
     const form = document.getElementById("expense-form");
+    const titleEl = document.getElementById("expense-dialog-title");
     const errorEl = document.getElementById("expense-error");
     const amountInput = document.getElementById("expense-amount");
+    const categorySelect = document.getElementById("expense-category");
+    const dateInput = document.getElementById("expense-date");
+    const noteInput = document.getElementById("expense-note");
+    const submitBtn = document.getElementById("expense-submit");
+    const deleteBtn = document.getElementById("expense-delete");
 
-    document.getElementById("add-expense-btn").addEventListener("click", () => {
+    // The expense being edited, or null when adding a new one
+    let editing = null;
+
+    // The date picker only allows days in this month.
+    // Day 0 of the next month is the last day of this one (e.g. 30 for November).
+    const [YEAR, MONTH_NUMBER] = MONTH.split("-").map(Number);
+    const lastDay = new Date(YEAR, MONTH_NUMBER, 0).getDate();
+    dateInput.min = `${MONTH}-01`;
+    dateInput.max = `${MONTH}-${pad(lastDay)}`;
+
+    // A new expense's date: today if this is the current month, otherwise the 1st
+    // (the same rule the server uses when no date is sent)
+    function defaultDate() {
+      const now = new Date();
+      const thisMonth = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
+      return thisMonth === MONTH ? `${thisMonth}-${pad(now.getDate())}` : `${MONTH}-01`;
+    }
+
+    // Opens the dialog: empty for adding, or filled in when given an expense to edit
+    function openExpenseDialog(expense) {
+      editing = expense || null;
       form.reset();
       errorEl.textContent = "";
+
+      titleEl.textContent = editing ? "Edit expense" : "Add expense";
+      submitBtn.textContent = editing ? "Save changes" : "Add expense";
+      deleteBtn.hidden = !editing;
+
+      if (editing) {
+        amountInput.value = editing.amount.toFixed(2);
+        categorySelect.value = editing.category;  // changing it moves the expense
+        dateInput.value = editing.spent_on;
+        noteInput.value = editing.note || "";
+      } else {
+        dateInput.value = defaultDate();
+      }
       dialog.showModal();
       amountInput.focus();
-    });
+    }
+
+    // Sends a request with JSON. Resolves with the reply, or rejects with
+    // the server's error message (which the dialog shows in its error line).
+    function sendJson(method, url, body) {
+      return fetch(url, {
+        method: method,
+        headers: { "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined
+      }).then(res => {
+        if (res.status === 401) {
+          goToLogin();
+          return new Promise(() => {}); // stop here while the browser leaves the page
+        }
+        return res.json().then(reply => {
+          if (!res.ok) throw new Error(reply.error || "Something went wrong. Please try again.");
+          return reply;
+        });
+      });
+    }
+
+    // After any change: close the dialog and reload the summary and expenses,
+    // so the chart, stats, table and purchase lists all update
+    function afterChange() {
+      dialog.close();
+      return loadSummary();
+    }
+
+    document.getElementById("add-expense-btn").addEventListener("click", () => openExpenseDialog(null));
     document.getElementById("expense-cancel").addEventListener("click", () => dialog.close());
 
+    // Add or Save changes
     form.addEventListener("submit", event => {
       event.preventDefault();
       const amount = parseFloat(amountInput.value);
@@ -581,27 +835,39 @@
         amountInput.focus();
         return;
       }
-      const submitBtn = form.querySelector('button[type="submit"]');
-      submitBtn.disabled = true;
+      if (!dateInput.value || dateInput.value < dateInput.min || dateInput.value > dateInput.max) {
+        errorEl.textContent = `Pick a date in ${formatMonth(MONTH)}.`;
+        dateInput.focus();
+        return;
+      }
 
-      fetch(`/budgets/${MONTH}/expenses`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount: amount,
-          category: document.getElementById("expense-category").value,
-          note: document.getElementById("expense-note").value
-        })
-      })
-        .then(res => res.json().then(body => {
-          if (!res.ok) throw new Error(body.error || "Couldn't save that expense.");
-        }))
-        .then(() => {
-          dialog.close();
-          return loadSummary();
-        })
+      const expense = {
+        amount: amount,
+        category: categorySelect.value,
+        spent_on: dateInput.value,
+        note: noteInput.value
+      };
+      const request = editing
+        ? sendJson("PATCH", `/budgets/${MONTH}/expenses/${editing.id}`, expense)
+        : sendJson("POST", `/budgets/${MONTH}/expenses`, expense);
+
+      submitBtn.disabled = true;
+      request
+        .then(afterChange)
         .catch(err => { errorEl.textContent = err.message; })
         .finally(() => { submitBtn.disabled = false; });
+    });
+
+    // Delete (only shown when editing). Asks first, using the saved amount and category.
+    deleteBtn.addEventListener("click", () => {
+      if (!editing) return;
+      if (!confirm(`Delete this ${money.format(editing.amount)} ${editing.category} expense?`)) return;
+
+      deleteBtn.disabled = true;
+      sendJson("DELETE", `/budgets/${MONTH}/expenses/${editing.id}`)
+        .then(afterChange)
+        .catch(err => { errorEl.textContent = err.message; })
+        .finally(() => { deleteBtn.disabled = false; });
     });
 
     loadSummary();
