@@ -1,0 +1,22 @@
+{# Shown at /year/<year>/statement when that year has no budgets yet.
+   A friendly page in the statement style, not an error. #}
+{% extends "statement_base.html" %}
+
+{% block title %}Budget Overview - {{ year }}{% endblock %}
+
+{# Nothing to print, so no "Download PDF" button #}
+{% block print_button %}{% endblock %}
+
+{% block kind %}YEAR OVERVIEW{% endblock %}
+
+{% block heading %}{{ year }}{% endblock %}
+
+{% block overview %}
+      <section class="empty-year">
+        <h2 class="serif">No budgets in {{ year }} yet</h2>
+        <p>Once you set up a month in {{ year }}, its overview will show up here.</p>
+        <a class="home-btn" href="/">Back to home</a>
+      </section>
+{% endblock %}
+
+{% block footer_text %}Year overview for {{ year }}{% endblock %}
