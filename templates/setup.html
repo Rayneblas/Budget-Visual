@@ -110,6 +110,11 @@
     input.invalid:focus { box-shadow: 0 0 0 3px var(--bad-soft); }
 
     .limit-field { max-width: 260px; }
+    /* Space between "Expected income" and the spending limit below it */
+    .income-field { margin-bottom: 20px; }
+    /* "$600 is already coming in this month from Financial aid (spread Aug – Dec)." */
+    .income-hint { margin: 6px 0 0; font-size: 0.82rem; color: var(--muted); max-width: 420px; }
+    .optional { color: var(--muted); font-weight: 400; }
     .limit-field input { font-size: 1.1rem; font-weight: 600; }
 
     /* Red error text shown under a field */
@@ -261,6 +266,22 @@
           </div>
         {% endif %}
 
+        <!-- Optional. Uses the "limit-field" class too, so it gets the same
+             look and error handling as the spending limit. -->
+        <label class="field-label" for="income-input">Expected income <span class="optional">(optional)</span></label>
+        <div class="limit-field income-field">
+          <div class="money-input">
+            <input type="text" id="income-input" inputmode="decimal" placeholder="2,500" autocomplete="off">
+          </div>
+          <p class="field-error" id="income-error" hidden></p>
+          {# Spread income that already counts toward this month (Jinja escapes the text) #}
+          {% for item in spread_income %}
+            <p class="income-hint">
+              {{ item.share|short_money }} is already coming in this month from {{ item.source }} (spread {{ item.short_range }}).
+            </p>
+          {% endfor %}
+        </div>
+
         <label class="field-label" for="limit-input">Monthly spending limit</label>
         <div class="limit-field">
           <div class="money-input">
@@ -350,6 +371,7 @@
 
     const form = document.getElementById("budget-form");
     const limitInput = document.getElementById("limit-input");
+    const incomeInput = document.getElementById("income-input");
     const rowsEl = document.getElementById("category-rows");
     const rowTemplate = document.getElementById("row-template");
     let chart = null; // created the first time the preview has something to show
@@ -397,6 +419,7 @@
       return {
         month: MONTH,
         spending_limit: limitInput.value,
+        expected_income: incomeInput.value,
         categories: [...rowsEl.children].map(row => ({
           name: row.querySelector(".name-input").value,
           amount: row.querySelector(".amount-input").value
@@ -505,6 +528,14 @@
       else if (Number.isNaN(limit)) errors.spending_limit = "Enter a number, like 2000.";
       else if (limit <= 0) errors.spending_limit = "Your spending limit must be more than $0.";
 
+      // Expected income is optional: empty is fine, otherwise $0 or more
+      const incomeText = data.expected_income.trim();
+      if (incomeText !== "") {
+        const income = parseMoney(incomeText);
+        if (Number.isNaN(income)) errors.expected_income = "Enter a number, like 2500, or leave it empty.";
+        else if (income < 0) errors.expected_income = "Expected income can't be negative.";
+      }
+
       const rowErrors = {};
       const namesSeen = new Set(); // lowercase names, to catch "Rent" and "rent"
 
@@ -541,6 +572,13 @@
     // Shows error messages next to the fields they belong to
     function showErrors(errors) {
       clearErrors();
+
+      if (errors.expected_income) {
+        incomeInput.classList.add("invalid");
+        const el = document.getElementById("income-error");
+        el.textContent = errors.expected_income;
+        el.hidden = false;
+      }
 
       if (errors.spending_limit) {
         limitInput.classList.add("invalid");
@@ -642,6 +680,8 @@
     function fillForm(budget) {
       clearErrors();
       limitInput.value = budget.spending_limit;
+      // null (no expected income) shows as an empty field
+      incomeInput.value = budget.expected_income === null ? "" : budget.expected_income;
       rowsEl.innerHTML = ""; // remove the current rows
       budget.categories.forEach(c => addRow(c.name, String(c.amount)));
       if (budget.categories.length === 0) addRow();
@@ -660,7 +700,8 @@
       document.getElementById("copy-btn").addEventListener("click", () => {
         // If the user already typed something, check before replacing it
         const data = readForm();
-        const hasTyped = data.spending_limit.trim() !== "" || data.categories.some(isFilled);
+        const hasTyped = data.spending_limit.trim() !== "" || data.expected_income.trim() !== "" ||
+                         data.categories.some(isFilled);
         if (hasTyped && !confirm(`Replace what you've entered with your ${previous.month_label} budget?`)) {
           return;
         }

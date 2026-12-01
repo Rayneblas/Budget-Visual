@@ -134,10 +134,10 @@
       font-size: 1rem;
     }
 
-    /* ---------- Summary row (Budget / Spent / Remaining) ---------- */
+    /* ---------- Summary row (Budget / Spent / Income / Kept) ---------- */
     .stats {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       gap: 16px;
       margin-bottom: 24px;
     }
@@ -153,6 +153,8 @@
       font-size: 1.6rem;
       font-weight: 700;
     }
+    /* Small line under a value: "of $2,500 expected", "35% kept" */
+    .stat .sub { margin-top: 2px; font-size: 0.8rem; color: var(--muted); }
 
     /* ---------- Two-column layout ---------- */
     .layout {
@@ -286,10 +288,40 @@
     .edit-btn:hover { background: var(--brand-soft); color: var(--brand-dark); }
     .edit-btn:focus-visible { outline: 3px solid var(--brand-ring); }
 
+    /* ---------- Income this month ---------- */
+    .income-card { margin-top: 24px; }
+    .income-list { list-style: none; margin: 0; padding: 0; }
+    /* Each entry: source and details | this month's share | edit button */
+    .income-list li {
+      display: grid;
+      grid-template-columns: 1fr auto 28px;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 0;
+      border-top: 1px solid var(--line);
+    }
+    .income-list li:first-child { border-top: none; }
+    .i-source { font-weight: 600; }
+    .i-note { color: var(--text); overflow-wrap: anywhere; }
+    .i-details { margin-top: 2px; font-size: 0.82rem; color: var(--muted); }
+    .i-share { font-weight: 600; color: var(--good); font-variant-numeric: tabular-nums; }
+    .no-income { margin: 0; color: var(--muted); }
+
+    /* Income dialog: "$600 a month, August – December 2026" and the spread warning */
+    .field-hint { margin: 6px 0 0; font-size: 0.82rem; color: var(--muted); }
+    .spread-warning {
+      margin: 0 0 14px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--blush);
+      color: var(--blush-text);
+      font-size: 0.85rem;
+    }
+
     /* ---------- Phone-sized screens ---------- */
     @media (max-width: 760px) {
       .layout { grid-template-columns: 1fr; }
-      .stats { gap: 8px; }
+      .stats { gap: 8px; grid-template-columns: repeat(2, 1fr); } /* 2 × 2 on phones */
       .stat { padding: 14px; }
       .stat .label { font-size: 0.7rem; }
       .stat .value { font-size: 1.05rem; }
@@ -316,6 +348,7 @@
       <div class="header-actions">
         <a class="btn btn-outline" id="statement-btn" href="/month/{{ month }}/statement">View statement</a>
         <a class="btn btn-outline" id="edit-budget-btn" href="/setup/{{ month }}">Edit budget</a>
+        <button class="btn btn-outline" id="add-income-btn" type="button">+ Add income</button>
         <button class="btn btn-primary" id="add-expense-btn" type="button">+ Add expense</button>
       </div>
     </div>
@@ -352,6 +385,54 @@
       </form>
     </dialog>
 
+    <dialog id="income-dialog">
+      <!-- One dialog for adding and editing income, like the expense dialog -->
+      <form id="income-form" novalidate>
+        <h2 id="income-dialog-title" class="serif">Add income</h2>
+        <!-- Editing a spread entry changes every month it covers, so say so -->
+        <p class="spread-warning" id="income-warning" hidden></p>
+        <div class="field">
+          <label for="income-amount">Amount</label>
+          <input id="income-amount" name="amount" type="number" inputmode="decimal"
+                 min="0.01" step="0.01" placeholder="0.00" required>
+        </div>
+        <div class="field">
+          <label for="income-source">Source</label>
+          <!-- The list comes from INCOME_SOURCES in app.py, the same list the server checks -->
+          <select id="income-source" name="source" required>
+            {% for source in income_sources %}
+              <option value="{{ source }}">{{ source }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="income-date">Date received</label>
+          <input id="income-date" name="received_on" type="date" required>
+        </div>
+        <div class="field">
+          <label for="income-months">Spread over</label>
+          <select id="income-months" name="months">
+            <option value="1">Just this month</option>
+            {% for n in range(2, 13) %}
+              <option value="{{ n }}">{{ n }} months</option>
+            {% endfor %}
+          </select>
+          <!-- "$600 a month, August – December 2026" (only when spread) -->
+          <p class="field-hint" id="income-spread-line" hidden></p>
+        </div>
+        <div class="field">
+          <label for="income-note">Note <span style="color:var(--muted);font-weight:400">(optional)</span></label>
+          <input id="income-note" name="note" type="text" maxlength="200" placeholder="e.g. Fall semester">
+        </div>
+        <p class="form-error" id="income-error"></p>
+        <div class="dialog-actions">
+          <button class="btn btn-delete" type="button" id="income-delete" hidden>Delete</button>
+          <button class="btn btn-secondary" type="button" id="income-cancel">Cancel</button>
+          <button class="btn btn-primary" type="submit" id="income-submit">Add income</button>
+        </div>
+      </form>
+    </dialog>
+
     <!-- Only shown when this month has no budget (the summary route returns 404) -->
     <section class="card no-budget" id="no-budget" hidden>
       <h2 class="serif">No budget for this month yet</h2>
@@ -369,8 +450,15 @@
         <div class="value" id="stat-spent">–</div>
       </div>
       <div class="card stat">
-        <div class="label" id="stat-remaining-label">Remaining</div>
-        <div class="value" id="stat-remaining">–</div>
+        <div class="label">Income</div>
+        <div class="value" id="stat-income">–</div>
+        <div class="sub" id="stat-income-expected" hidden></div>
+      </div>
+      <div class="card stat">
+        <!-- Kept = income − spent -->
+        <div class="label">Kept</div>
+        <div class="value" id="stat-kept">–</div>
+        <div class="sub" id="stat-kept-percent" hidden></div>
       </div>
     </section>
 
@@ -408,6 +496,12 @@
           <tfoot id="totals"></tfoot>
         </table>
       </div>
+    </section>
+
+    <section class="card income-card" id="income-card">
+      <h2 class="serif">Income this month</h2>
+      <!-- Filled in by renderIncome() -->
+      <div id="income-list"></div>
     </section>
   </div>
 
@@ -479,15 +573,16 @@
       window.location.href = "/login?next=" + encodeURIComponent(location.pathname);
     }
 
-    // Loads the month's summary and its list of expenses at the same time,
-    // then draws everything. Called on page load and after every change.
+    // Loads the month's summary, its expenses and its income at the same
+    // time, then draws everything. Called on page load and after every change.
     function loadSummary() {
       return Promise.all([
         fetch(`/budgets/${MONTH}/summary`),
-        fetch(`/budgets/${MONTH}/expenses`)
+        fetch(`/budgets/${MONTH}/expenses`),
+        fetch(`/budgets/${MONTH}/income`)
       ])
-        .then(([res, expensesRes]) => {
-          if (res.status === 401 || expensesRes.status === 401) {
+        .then(([res, expensesRes, incomeRes]) => {
+          if ([res, expensesRes, incomeRes].some(r => r.status === 401)) {
             goToLogin();
             return;
           }
@@ -496,6 +591,8 @@
             // show the "Set up budget" card instead
             document.getElementById("subtitle").textContent = "Not set up yet";
             document.getElementById("add-expense-btn").hidden = true;
+            document.getElementById("add-income-btn").hidden = true;
+            document.getElementById("income-card").hidden = true;
             document.getElementById("edit-budget-btn").hidden = true;
             document.getElementById("statement-btn").hidden = true;
             document.querySelector(".stats").hidden = true;
@@ -503,12 +600,15 @@
             document.getElementById("no-budget").hidden = false;
             return;
           }
-          return Promise.all([res.json(), expensesRes.json()])
-            .then(([data, expenses]) => render(data, expenses));
+          return Promise.all([res.json(), expensesRes.json(), incomeRes.json()])
+            .then(([data, expenses, income]) => {
+              render(data, expenses, income);
+              renderIncome(income.items);
+            });
         });
     }
 
-    function render(data, expenses) {
+    function render(data, expenses, income) {
         const limit = data.spending_limit;
         const totalPlanned = sum(data.planned);
         const totalSpent = sum(data.actual);
@@ -520,10 +620,7 @@
         document.getElementById("stat-budget").textContent = money.format(limit);
         document.getElementById("stat-spent").textContent = money.format(totalSpent);
 
-        const remainingEl = document.getElementById("stat-remaining");
-        remainingEl.textContent = money.format(Math.abs(remaining));
-        remainingEl.style.color = isOver ? "var(--bad)" : "var(--good)";
-        document.getElementById("stat-remaining-label").textContent = isOver ? "Over budget" : "Remaining";
+        renderIncomeStats(income.total, data.expected_income, income.items.length > 0, totalSpent);
 
         // ---------- Center of the donut ----------
         const centerAmount = document.getElementById("center-amount");
@@ -558,6 +655,32 @@
         totalsRow.append(make("td", null, "Total"), moneyCell(totalPlanned), moneyCell(totalSpent),
                          differenceCell(totalPlanned, totalSpent));
         document.getElementById("totals").replaceChildren(totalsRow);
+    }
+
+    // ---------- Income and Kept cards ----------
+    //   Income: this month's total, with "of $2,500 expected" if there's an expected amount
+    //   Kept:   income − spent, green if positive, rosewood if negative,
+    //           with the percent of income kept. "–" when no income is logged.
+    function renderIncomeStats(incomeTotal, expected, hasIncome, totalSpent) {
+      document.getElementById("stat-income").textContent = money.format(incomeTotal);
+      const expectedEl = document.getElementById("stat-income-expected");
+      expectedEl.hidden = expected === null;
+      if (expected !== null) expectedEl.textContent = `of ${shortMoney(expected)} expected`;
+
+      const keptEl = document.getElementById("stat-kept");
+      const percentEl = document.getElementById("stat-kept-percent");
+      if (!hasIncome) {
+        keptEl.textContent = "–";
+        keptEl.style.color = "";
+        percentEl.hidden = true;
+        return;
+      }
+      const kept = incomeTotal - totalSpent;
+      const percent = Math.round((kept / incomeTotal) * 100);
+      keptEl.textContent = (kept < 0 ? "-" : "") + money.format(Math.abs(kept));
+      keptEl.style.color = kept < 0 ? "var(--bad)" : "var(--good)";
+      percentEl.hidden = false;
+      percentEl.textContent = kept < 0 ? `spent ${-percent}% more than came in` : `${percent}% kept`;
     }
 
     // ---------- Breakdown table with expandable purchase lists ----------
@@ -771,6 +894,187 @@
         .then(afterChange)
         .catch(err => { errorEl.textContent = err.message; })
         .finally(() => { deleteBtn.disabled = false; });
+    });
+
+    // ---------- Income this month ----------
+
+    // One line per entry: source and note, the date (and for spread entries
+    // "4 of 5 · $3,000 spread Aug – Dec"), this month's share and a pencil button.
+    // Sources and notes go in with textContent (inside make), never as HTML.
+    function renderIncome(items) {
+      const box = document.getElementById("income-list");
+      if (items.length === 0) {
+        box.replaceChildren(make("p", "no-income", "No income logged this month yet."));
+        return;
+      }
+      const list = make("ul", "income-list");
+      items.forEach(item => {
+        const title = make("div");
+        title.append(make("span", "i-source", item.source));
+        if (item.note) title.append(" · ", make("span", "i-note", item.note));
+
+        let details = `Received ${formatDay(item.received_on)}`;
+        if (item.months > 1) {
+          details += ` · ${item.part} · ${shortMoney(item.amount)} spread ${item.short_range}`;
+        }
+        const info = make("div");
+        info.append(title, make("div", "i-details", details));
+
+        const edit = make("button", "edit-btn");
+        edit.type = "button";
+        edit.innerHTML = PENCIL_ICON;
+        edit.setAttribute("aria-label", `Edit ${item.source} income`);
+        edit.addEventListener("click", () => openIncomeDialog(item));
+
+        const row = make("li");
+        row.append(info, make("span", "i-share", money.format(item.share)), edit);
+        list.append(row);
+      });
+      box.replaceChildren(list);
+    }
+
+    // ---------- Add / edit income dialog ----------
+    const incomeDialog = document.getElementById("income-dialog");
+    const incomeForm = document.getElementById("income-form");
+    const incomeTitle = document.getElementById("income-dialog-title");
+    const incomeError = document.getElementById("income-error");
+    const incomeWarning = document.getElementById("income-warning");
+    const incomeAmount = document.getElementById("income-amount");
+    const incomeSource = document.getElementById("income-source");
+    const incomeDate = document.getElementById("income-date");
+    const incomeMonths = document.getElementById("income-months");
+    const incomeNote = document.getElementById("income-note");
+    const spreadLine = document.getElementById("income-spread-line");
+    const incomeSubmit = document.getElementById("income-submit");
+    const incomeDelete = document.getElementById("income-delete");
+
+    // The entry being edited, or null when adding a new one
+    let editingIncome = null;
+
+    // Moves a "YYYY-MM" month forward: addMonths("2026-11", 2) -> "2027-01"
+    // (counts months since year 0, adds, then turns it back into a year and month)
+    function addMonths(month, count) {
+      const [year, number] = month.split("-").map(Number);
+      const total = year * 12 + (number - 1) + count;
+      return `${Math.floor(total / 12)}-${pad(total % 12 + 1)}`;
+    }
+
+    // "August – December 2026", or "November 2026 – February 2027" across years
+    function longRange(start, months) {
+      const end = addMonths(start, months - 1);
+      if (start.slice(0, 4) === end.slice(0, 4)) {
+        return `${formatMonth(start).split(" ")[0]} – ${formatMonth(end)}`;
+      }
+      return `${formatMonth(start)} – ${formatMonth(end)}`;
+    }
+
+    // The live line under "Spread over": "$600 a month, August – December 2026".
+    // Each month gets the amount divided evenly, like the server works it out
+    // (any leftover cents go to the last month).
+    function updateSpreadLine() {
+      const months = Number(incomeMonths.value);
+      const amount = parseFloat(incomeAmount.value);
+      spreadLine.hidden = months === 1;
+      if (months === 1) return;
+      const start = editingIncome ? editingIncome.start_month : MONTH; // spreads start where they were added
+      const perMonth = amount > 0 ? `${shortMoney(Math.floor((amount * 100) / months) / 100)} a month, ` : "";
+      spreadLine.textContent = perMonth + longRange(start, months);
+    }
+    incomeAmount.addEventListener("input", updateSpreadLine);
+    incomeMonths.addEventListener("change", updateSpreadLine);
+
+    // Today as "YYYY-MM-DD" in the user's own time zone
+    function today() {
+      const now = new Date();
+      return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    }
+
+    // The warning for spread entries, e.g. "This changes every month it covers (Aug – Dec 2026)."
+    const spreadWarning = item => `This changes every month it covers (${item.range}).`;
+
+    // Opens the dialog: empty for adding, or filled in when given an entry to edit
+    function openIncomeDialog(item) {
+      editingIncome = item || null;
+      incomeForm.reset();
+      incomeError.textContent = "";
+
+      incomeTitle.textContent = editingIncome ? "Edit income" : "Add income";
+      incomeSubmit.textContent = editingIncome ? "Save" : "Add income";
+      incomeDelete.hidden = !editingIncome;
+
+      const isSpread = editingIncome && editingIncome.months > 1;
+      incomeWarning.hidden = !isSpread;
+      if (isSpread) incomeWarning.textContent = spreadWarning(editingIncome);
+
+      if (editingIncome) {
+        incomeAmount.value = editingIncome.amount.toFixed(2);
+        incomeSource.value = editingIncome.source;
+        incomeDate.value = editingIncome.received_on;
+        incomeMonths.value = String(editingIncome.months);
+        incomeNote.value = editingIncome.note || "";
+      } else {
+        incomeDate.value = today();
+      }
+      updateSpreadLine();
+      incomeDialog.showModal();
+      incomeAmount.focus();
+    }
+
+    // After any income change: close the dialog and reload everything,
+    // so the Income and Kept cards and this list all update
+    function afterIncomeChange() {
+      incomeDialog.close();
+      return loadSummary();
+    }
+
+    document.getElementById("add-income-btn").addEventListener("click", () => openIncomeDialog(null));
+    document.getElementById("income-cancel").addEventListener("click", () => incomeDialog.close());
+
+    // Add or Save
+    incomeForm.addEventListener("submit", event => {
+      event.preventDefault();
+      const amount = parseFloat(incomeAmount.value);
+      if (!(amount > 0)) {
+        incomeError.textContent = "Enter an amount greater than zero.";
+        incomeAmount.focus();
+        return;
+      }
+      if (!incomeDate.value) {
+        incomeError.textContent = "Pick the date you received it.";
+        incomeDate.focus();
+        return;
+      }
+
+      const entry = {
+        amount: amount,
+        source: incomeSource.value,
+        received_on: incomeDate.value,
+        months: Number(incomeMonths.value),
+        note: incomeNote.value
+      };
+      const request = editingIncome
+        ? sendJson("PATCH", `/budgets/${MONTH}/income/${editingIncome.id}`, entry)
+        : sendJson("POST", `/budgets/${MONTH}/income`, entry);
+
+      incomeSubmit.disabled = true;
+      request
+        .then(afterIncomeChange)
+        .catch(err => { incomeError.textContent = err.message; })
+        .finally(() => { incomeSubmit.disabled = false; });
+    });
+
+    // Delete (only shown when editing). Asks first; spread entries also get the warning.
+    incomeDelete.addEventListener("click", () => {
+      if (!editingIncome) return;
+      let question = `Delete this ${shortMoney(editingIncome.amount)} ${editingIncome.source} income?`;
+      if (editingIncome.months > 1) question += "\n\n" + spreadWarning(editingIncome);
+      if (!confirm(question)) return;
+
+      incomeDelete.disabled = true;
+      sendJson("DELETE", `/budgets/${MONTH}/income/${editingIncome.id}`)
+        .then(afterIncomeChange)
+        .catch(err => { incomeError.textContent = err.message; })
+        .finally(() => { incomeDelete.disabled = false; });
     });
 
     loadSummary();

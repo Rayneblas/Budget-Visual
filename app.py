@@ -104,6 +104,23 @@ def validate_budget(data):
     return errors, limit, planned
 
 
+def validate_expected_income(data):
+    """Check the optional expected income from the setup form.
+
+    Returns (error, value): empty means None (saved as NULL), otherwise it
+    must be a number of $0 or more.
+    """
+    text = text_of(data.get("expected_income"))
+    if text == "":
+        return None, None
+    value = parse_money(text)
+    if value is None:
+        return "Enter a number, like 2500, or leave it empty.", None
+    if value < 0:
+        return "Expected income can't be negative.", None
+    return None, round(value, 2)
+
+
 # ---------- Login, sign up, log out ----------
 
 @app.route("/login", methods=["GET", "POST"])
@@ -189,7 +206,8 @@ def month_dashboard(month):
     if not is_valid_month(month):
         abort(404)
     # The template reads the month from here to know which data to load
-    return render_template("index.html", month=month, back_url=home_url_for(month))
+    return render_template("index.html", month=month, back_url=home_url_for(month),
+                           income_sources=INCOME_SOURCES)
 
 
 def home_url_for(month):
@@ -234,7 +252,7 @@ def find_budget(month):
     # The budgets table allows only one row per (user_id, month), so this
     # finds at most one row.
     return db.query(
-        "select id, month, spending_limit from budgets "
+        "select id, month, spending_limit, expected_income from budgets "
         "where user_id = %s and month = %s",
         (data_owner_id(), month), one=True)
 
@@ -245,7 +263,7 @@ def find_previous_budget(month):
     # Newest first, keep only the first row: the closest earlier month.
     # If a month was skipped, this goes back further.
     return db.query(
-        "select id, month, spending_limit from budgets "
+        "select id, month, spending_limit, expected_income from budgets "
         "where user_id = %s and month < %s "
         "order by month desc limit 1",
         (data_owner_id(), month), one=True)
@@ -261,10 +279,16 @@ def planned_categories(budget_id):
         (budget_id,))
 
 
+def money_or_none(value):
+    """Like to_float(), but keeps NULL (None) as None. For optional money columns."""
+    return None if value is None else float(value)
+
+
 def form_data(budget):
     """A budget row in the shape the setup form uses (limit plus a list of rows)."""
     return {
         "spending_limit": to_float(budget["spending_limit"]),
+        "expected_income": money_or_none(budget["expected_income"]),
         "categories": [{"name": row["category"], "amount": to_float(row["amount"])}
                        for row in planned_categories(budget["id"])],
     }
@@ -304,8 +328,13 @@ def setup(month):
     else:
         heading = f"Set up your {month_label_for(month)} budget"
 
+    # Income that already counts toward this month, for the hint under
+    # "Expected income" (only spread entries are mentioned there)
+    spread_income = [item for item in income_for_month(month) if item["months"] > 1]
+
     return render_template("setup.html", month=month, heading=heading,
                            existing=existing, previous=previous,
+                           spread_income=spread_income,
                            back_url=home_url_for(month))
 
 
@@ -361,6 +390,9 @@ def save_budget():
 
     # Check everything again here: never trust the browser's checks alone
     errors, limit, planned = validate_budget(data)
+    income_error, expected_income = validate_expected_income(data)
+    if income_error:
+        errors["expected_income"] = income_error
     if errors:
         return jsonify({"errors": errors}), 400
 
@@ -383,15 +415,18 @@ def save_budget():
             if missing:
                 return jsonify({"errors": {"form": in_use_message(missing)}}), 400
 
-        # Create the budget, or update its limit if this user already has one
-        # for this month. (user_id, month) is unique in the table, so
-        # "on conflict" catches an existing budget and updates it instead.
-        # "returning id" gives back the budget's id either way.
+        # Create the budget, or update its limit and expected income if this
+        # user already has one for this month. (user_id, month) is unique in
+        # the table, so "on conflict" catches an existing budget and updates
+        # it instead. "returning id" gives back the budget's id either way.
         budget_id = db.query(
-            "insert into budgets (user_id, month, spending_limit) values (%s, %s, %s) "
-            "on conflict (user_id, month) do update set spending_limit = excluded.spending_limit "
+            "insert into budgets (user_id, month, spending_limit, expected_income) "
+            "values (%s, %s, %s, %s) "
+            "on conflict (user_id, month) do update set "
+            "spending_limit = excluded.spending_limit, "
+            "expected_income = excluded.expected_income "
             "returning id",
-            (data_owner_id(), month, round(limit, 2)), one=True)["id"]
+            (data_owner_id(), month, round(limit, 2), expected_income), one=True)["id"]
 
         # Replace the categories: remove the old list...
         db.query("delete from planned_expenses where budget_id = %s", (budget_id,))
@@ -456,6 +491,8 @@ def summary(month):
         "planned": [to_float(row["planned"]) for row in rows],
         "actual": actual,
         "remaining": limit - sum(actual),
+        "income": income_total(income_for_month(month)),
+        "expected_income": money_or_none(budget["expected_income"]),
     })
 
 
@@ -483,15 +520,12 @@ def default_spent_on(month):
     return date(year, month_number, 1)
 
 
-def validate_expense(body, budget, month):
-    """Check an expense sent by the browser, for adding or editing.
+def positive_amount(raw_amount):
+    """Check an amount sent by the browser. Returns (error, amount).
 
-    Returns (error, expense):
-    - error is a message to show, or None if everything is OK
-    - expense is {"amount", "category", "spent_on", "note"}, ready to save
+    The amount must be a real number above 0; it's rounded to cents.
+    Used by both expenses and income.
     """
-    # Amount: a real number above 0, rounded to cents
-    raw_amount = body.get("amount")
     try:
         if isinstance(raw_amount, bool):  # JSON true/false would otherwise count as 1/0
             raise ValueError
@@ -502,6 +536,20 @@ def validate_expense(body, budget, month):
         return "Amount must be a number.", None
     if amount <= 0:
         return "Amount must be greater than zero.", None
+    return None, amount
+
+
+def validate_expense(body, budget, month):
+    """Check an expense sent by the browser, for adding or editing.
+
+    Returns (error, expense):
+    - error is a message to show, or None if everything is OK
+    - expense is {"amount", "category", "spent_on", "note"}, ready to save
+    """
+    # Amount: a real number above 0, rounded to cents
+    error, amount = positive_amount(body.get("amount"))
+    if error:
+        return error, None
 
     # Category: must be one of this month's planned categories
     category = body.get("category")
@@ -617,6 +665,233 @@ def delete_expense(month, expense_id):
     return jsonify({"deleted": row["id"]})
 
 
+# ---------- Income: list, add, edit, delete ----------
+#
+# Income belongs to the user, not to a budget: one entry (say, $3,000 of
+# financial aid) can count toward one month or be spread evenly over up to
+# 12 months, starting with the month it was added in (start_month).
+# Every query filters by user_id = data_owner_id(), so nobody can see or
+# change another person's income, even by guessing an id.
+
+INCOME_SOURCES = ["Paycheck", "Financial aid", "Scholarship", "Family", "Side job", "Other"]
+MAX_SPREAD_MONTHS = 12
+
+
+def add_months(month, count):
+    """Move a "YYYY-MM" month forward by count months, across years if needed.
+
+    add_months("2026-11", 2) -> "2027-01"
+    It counts every month since year 0 (year * 12 + month), adds count,
+    then turns that count back into a year and a month.
+    """
+    year, number = map(int, month.split("-"))
+    total = year * 12 + (number - 1) + count
+    return f"{total // 12:04d}-{total % 12 + 1:02d}"
+
+
+def months_after(start, month):
+    """How many months month is after start: ("2026-08", "2026-11") -> 3."""
+    start_year, start_number = map(int, start.split("-"))
+    year, number = map(int, month.split("-"))
+    return (year - start_year) * 12 + (number - start_number)
+
+
+def short_month(month, with_year=True):
+    """"2026-08" -> "Aug 2026" (or just "Aug")."""
+    label = datetime.strptime(month, "%Y-%m").strftime("%b %Y")
+    return label if with_year else label[:3]
+
+
+def range_labels(start, months):
+    """The months an entry covers, as text. Returns (with years, without).
+
+    ("2026-08", 5) -> ("Aug – Dec 2026", "Aug – Dec")
+    ("2026-11", 4) -> ("Nov 2026 – Feb 2027", "Nov – Feb")
+    ("2026-08", 1) -> ("Aug 2026", "Aug")
+    """
+    end = add_months(start, months - 1)
+    if months == 1:
+        return short_month(start), short_month(start, False)
+    short = f"{short_month(start, False)} – {short_month(end, False)}"
+    if start[:4] == end[:4]:
+        return f"{short} {end[:4]}", short   # same year: write it once
+    return f"{short_month(start)} – {short_month(end)}", short
+
+
+def month_share(amount, months, part):
+    """One month's share of an entry spread over months (part counts from 1).
+
+    Works in whole cents so nothing is lost: each month gets the amount
+    divided evenly, rounded down to the cent, and the last month also gets
+    the leftover cents. $100 over 3 months -> $33.33, $33.33, $33.34.
+    """
+    cents = round(amount * 100)
+    each = cents // months
+    if part == months:
+        return (cents - each * (months - 1)) / 100
+    return each / 100
+
+
+def income_for_month(month):
+    """Every income entry that counts toward month, with this month's share.
+
+    Each item: id, source, note, received_on, amount, months, start_month,
+    share (this month's part), part ("4 of 5"), range ("Aug – Dec 2026")
+    and short_range ("Aug – Dec").
+    """
+    # Entries that start in or before this month ("YYYY-MM" text sorts in
+    # date order). Whether they reach this month is checked below, because
+    # the end month (start + months - 1) is easier to work out in Python.
+    rows = db.query(
+        "select id, source, amount, received_on, start_month, months, note from income "
+        "where user_id = %s and start_month <= %s "
+        "order by received_on, id",
+        (data_owner_id(), month))
+
+    items = []
+    for row in rows:
+        offset = months_after(row["start_month"], month)  # 0 = its first month
+        if offset >= row["months"]:
+            continue  # it ended before this month
+        amount = to_float(row["amount"])
+        part = offset + 1
+        full_range, short_range = range_labels(row["start_month"], row["months"])
+        items.append({
+            "id": row["id"],
+            "source": row["source"],
+            "note": row["note"],
+            "received_on": row["received_on"].isoformat(),
+            "amount": amount,
+            "months": row["months"],
+            "start_month": row["start_month"],
+            "share": month_share(amount, row["months"], part),
+            "part": f"{part} of {row['months']}",
+            "range": full_range,
+            "short_range": short_range,
+        })
+    return items
+
+
+def income_total(items):
+    """The total of this month's shares, rounded to cents."""
+    return round(sum(item["share"] for item in items), 2)
+
+
+def validate_income(body):
+    """Check an income entry sent by the browser, for adding or editing.
+
+    Returns (error, income): error is a message or None; income is
+    {"amount", "source", "received_on", "months", "note"}, ready to save.
+    """
+    error, amount = positive_amount(body.get("amount"))
+    if error:
+        return error, None
+
+    source = body.get("source")
+    if source not in INCOME_SOURCES:
+        return "Pick a source from the list.", None
+
+    try:
+        received_on = datetime.strptime(text_of(body.get("received_on")), "%Y-%m-%d").date()
+    except ValueError:
+        return "Enter a valid date.", None
+
+    # A whole number from 1 to 12 (true/false and 2.5 aren't allowed)
+    months = body.get("months")
+    if isinstance(months, str) and months.strip().isdigit():
+        months = int(months)
+    if isinstance(months, bool) or not isinstance(months, int) or not 1 <= months <= MAX_SPREAD_MONTHS:
+        return f"Spread it over 1 to {MAX_SPREAD_MONTHS} months.", None
+
+    note = text_of(body.get("note"))
+    if len(note) > NOTE_MAX_LENGTH:
+        return f"Keep the note under {NOTE_MAX_LENGTH} characters.", None
+
+    return None, {"amount": amount, "source": source, "received_on": received_on,
+                  "months": months, "note": note or None}
+
+
+def income_not_found():
+    """The reply when an income id isn't one of this user's entries."""
+    return jsonify({"error": "Income not found"}), 404
+
+
+def bad_month():
+    """The reply when the month in the URL isn't a real "YYYY-MM" month."""
+    return jsonify({"error": "That month isn't valid."}), 404
+
+
+@app.route("/budgets/<month>/income")
+@auth.login_required
+def list_income(month):
+    """The income counting toward this month, its total and the expected income."""
+    if not is_valid_month(month):
+        return bad_month()
+    items = income_for_month(month)
+    budget = find_budget(month)  # expected income lives on the budget (if there is one)
+    return jsonify({
+        "items": items,
+        "total": income_total(items),
+        "expected_income": money_or_none(budget["expected_income"]) if budget else None,
+    })
+
+
+@app.route("/budgets/<month>/income", methods=["POST"])
+@auth.login_required
+def add_income(month):
+    """Add an income entry. It starts in this month (start_month = month)."""
+    if not is_valid_month(month):
+        return bad_month()
+    error, i = validate_income(request.get_json(silent=True) or {})
+    if error:
+        return jsonify({"error": error}), 400
+
+    row = db.query(
+        "insert into income (user_id, source, amount, received_on, start_month, months, note) "
+        "values (%s, %s, %s, %s, %s, %s, %s) returning id",
+        (data_owner_id(), i["source"], i["amount"], i["received_on"], month,
+         i["months"], i["note"]), one=True)
+    db.get_db().commit()  # make sure it's saved before telling the browser it worked
+    return jsonify({"id": row["id"]}), 201
+
+
+@app.route("/budgets/<month>/income/<int:income_id>", methods=["PATCH"])
+@auth.login_required
+def edit_income(month, income_id):
+    """Change an income entry. Its start month stays the same, so editing a
+    spread entry from any month it covers changes it everywhere."""
+    if not is_valid_month(month):
+        return bad_month()
+    error, i = validate_income(request.get_json(silent=True) or {})
+    if error:
+        return jsonify({"error": error}), 400
+
+    # "and user_id = %s": someone else's income id matches nothing
+    row = db.query(
+        "update income set source = %s, amount = %s, received_on = %s, months = %s, note = %s "
+        "where id = %s and user_id = %s returning id",
+        (i["source"], i["amount"], i["received_on"], i["months"], i["note"],
+         income_id, data_owner_id()), one=True)
+    if row is None:
+        return income_not_found()
+    db.get_db().commit()
+    return jsonify({"id": row["id"]})
+
+
+@app.route("/budgets/<month>/income/<int:income_id>", methods=["DELETE"])
+@auth.login_required
+def delete_income(month, income_id):
+    """Delete an income entry (from every month it covers)."""
+    if not is_valid_month(month):
+        return bad_month()
+    row = db.query(
+        "delete from income where id = %s and user_id = %s returning id",
+        (income_id, data_owner_id()), one=True)
+    if row is None:
+        return income_not_found()
+    db.get_db().commit()
+    return jsonify({"deleted": row["id"]})
+
 # ---------- Monthly statement ----------
 
 @app.template_filter("money")
@@ -624,6 +899,14 @@ def money(value):
     """Money with cents for the statement: 1550 -> "$1,550.00", -12.5 -> "-$12.50"."""
     sign = "-" if value < 0 else ""
     return f"{sign}${abs(value):,.2f}"
+
+
+@app.template_filter("short_money")
+def short_money(value):
+    """Whole dollars when there are no cents: 600 -> "$600", 33.33 -> "$33.33"."""
+    if round(value, 2) == int(value):
+        return f"${value:,.0f}"
+    return f"${value:,.2f}"
 
 
 def short_date(day):
