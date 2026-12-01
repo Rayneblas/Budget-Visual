@@ -5,48 +5,127 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ "Sign up" if mode == "signup" else "Log in" }} · Budget App</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='banner.css') }}">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Lora:wght@500;600&display=swap" rel="stylesheet">
+  <!-- Colors and the .serif heading font. (No banner.css: this page has its own header.) -->
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+  <!-- Chart colors for the sample chart -->
+  <script src="{{ url_for('static', filename='colors.js') }}"></script>
   <style>
-    :root {
-      --brand: #4f46e5;        /* indigo, same as the other pages */
-      --brand-dark: #4338ca;
-      --brand-soft: #eef2ff;
-      --text: #111827;
-      --muted: #6b7280;
-      --line: #e5e7eb;
-      --bad: #dc2626;
-      --bad-soft: #fef2f2;
-    }
-
     * { box-sizing: border-box; }
 
     body {
       margin: 0;
-      background: #ffffff;
+      background: var(--bg);
       color: var(--text);
       font-family: "Inter", system-ui, -apple-system, sans-serif;
     }
 
-    /* Extra space under the banner so the card can overlap it, like the home page */
-    .banner { padding-bottom: 96px; }
-    .page { max-width: 440px; margin: -64px auto 0; padding: 0 16px 48px; }
+    /* ---------- Two halves that fill the screen ----------
+       The form comes first in the page (so on phones it's at the top),
+       but on wide screens the showcase is placed in the left column. */
+    .split {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr; /* showcase slightly wider */
+      min-height: 100vh;
+    }
+    .showcase { grid-column: 1; grid-row: 1; }
+    .form-side { grid-column: 2; grid-row: 1; }
 
-    .card {
-      background: #fff;
-      border-radius: 16px;
-      padding: 28px;
-      box-shadow: 0 10px 30px rgba(17, 24, 39, 0.08), 0 1px 3px rgba(17, 24, 39, 0.06);
+    /* ---------- Logo (used in the showcase and in the phone bar) ---------- */
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand .logo { width: 40px; height: 40px; flex-shrink: 0; }
+    .brand-name { font-size: 1.35rem; color: var(--card); }
+
+    /* ---------- Left: showcase panel ---------- */
+    .showcase {
+      background: var(--gradient);
+      color: var(--card);
+      display: flex;
+      align-items: center;      /* vertically centered */
+      justify-content: center;
+      padding: 48px 32px;
+    }
+    .showcase-inner { width: 100%; max-width: 480px; }
+
+    .headline { margin: 36px 0 12px; font-size: 2.3rem; line-height: 1.15; letter-spacing: -0.01em; }
+    .tagline { margin: 0 0 32px; font-size: 1rem; line-height: 1.5; color: rgba(255, 253, 249, 0.8); }
+
+    /* Cream card with the sample chart */
+    .sample-card {
+      max-width: 340px;
+      background: var(--card);
+      color: var(--text);
+      border-radius: 18px;
+      padding: 20px 22px 18px;
+      box-shadow: 0 18px 40px rgba(var(--shadow), 0.22), 0 2px 6px rgba(var(--shadow), 0.12);
+    }
+    .sample-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .sample-title { margin: 0; font-size: 1rem; }
+    .badge {
+      font-size: 0.7rem; font-weight: 600;
+      color: var(--blush-text); background: var(--blush);
+      padding: 3px 8px; border-radius: 999px;
     }
 
-    /* ---------- "Log in" / "Sign up" tabs ---------- */
+    /* The chart: the SVG turns, the center text sits on top and stays still */
+    .sample-chart { position: relative; width: 200px; margin: 14px auto 10px; }
+    .sample-chart svg { display: block; width: 100%; height: auto; }
+    .sample-chart .center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    .center-amount { font-size: 1.6rem; }
+    .center-text { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+
+    /* Slow turn: one full circle every 40 seconds. The script adds the
+       "spinning" class once the slices have finished drawing in. */
+    .sample-chart svg.spinning { animation: spin 40s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .sample-key { margin: 0; text-align: center; font-size: 0.75rem; color: var(--muted); }
+    .swatch {
+      display: inline-block; width: 9px; height: 9px;
+      border-radius: 2px; margin: 0 5px 0 2px; vertical-align: -1px;
+    }
+
+    /* Three features under the card */
+    .features { list-style: none; margin: 32px 0 0; padding: 0; display: grid; gap: 18px; }
+    .features li { display: flex; gap: 14px; align-items: flex-start; }
+    .feature-icon {
+      width: 36px; height: 36px; flex-shrink: 0;
+      display: grid; place-items: center;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+    }
+    .feature-icon svg { width: 18px; height: 18px; }
+    .features strong { display: block; font-size: 0.95rem; font-weight: 600; }
+    .features span { display: block; margin-top: 2px; font-size: 0.88rem; line-height: 1.45; color: rgba(255, 253, 249, 0.75); }
+
+    /* ---------- Right: the form ---------- */
+    .form-side { display: flex; flex-direction: column; }
+    .phone-bar { display: none; } /* only on phones, see the bottom of this file */
+    .form-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;      /* vertically centered */
+      justify-content: center;
+      padding: 48px 24px;
+    }
+    .form-box { width: 100%; max-width: 400px; }
+
+    /* "Log in" / "Sign up" tabs */
     .tabs {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      background: #f3f4f6;
+      background: var(--track);
       border-radius: 12px;
       padding: 4px;
-      margin-bottom: 24px;
+      margin-bottom: 28px;
     }
     .tab {
       text-align: center;
@@ -59,15 +138,15 @@
     }
     .tab:hover { color: var(--text); }
     .tab.active {
-      background: #fff;
+      background: var(--card);
       color: var(--text);
-      box-shadow: 0 1px 3px rgba(17, 24, 39, 0.1);
+      box-shadow: 0 1px 3px rgba(var(--shadow), 0.1);
     }
 
-    h2 { margin: 0 0 4px; font-size: 1.3rem; font-weight: 700; }
-    .intro { margin: 0 0 20px; color: var(--muted); font-size: 0.92rem; }
+    h1 { margin: 0 0 6px; font-size: 1.65rem; letter-spacing: -0.01em; } /* Lora, via class="serif" */
+    .intro { margin: 0 0 24px; color: var(--muted); font-size: 0.95rem; }
 
-    /* ---------- Messages ---------- */
+    /* Messages */
     .notice, .error {
       border-radius: 10px;
       padding: 10px 12px;
@@ -75,10 +154,10 @@
       line-height: 1.45;
       margin-bottom: 16px;
     }
-    .notice { background: var(--brand-soft); color: #3730a3; }
+    .notice { background: var(--brand-soft); color: var(--brand-dark); }
     .error { background: var(--bad-soft); color: var(--bad); font-weight: 500; margin: 14px 0 0; }
 
-    /* ---------- Form ---------- */
+    /* Fields */
     .field { margin-bottom: 16px; }
     label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 6px; }
     .hint { margin: 6px 0 0; font-size: 0.8rem; color: var(--muted); }
@@ -88,12 +167,13 @@
       padding: 11px 12px;
       border: 1px solid var(--line);
       border-radius: 10px;
+      background: var(--card);
       color: var(--text);
     }
     input:focus {
       outline: none;
       border-color: var(--brand);
-      box-shadow: 0 0 0 3px #e0e7ff;
+      box-shadow: 0 0 0 3px var(--brand-ring);
     }
 
     .submit {
@@ -111,87 +191,302 @@
     }
     .submit:hover { background: var(--brand-dark); }
 
-    .switch { margin: 18px 0 0; text-align: center; font-size: 0.88rem; color: var(--muted); }
+    .switch { margin: 20px 0 0; text-align: center; font-size: 0.88rem; color: var(--muted); }
     .switch a { color: var(--brand); font-weight: 600; text-decoration: none; }
     .switch a:hover { text-decoration: underline; }
 
-    @media (max-width: 560px) {
-      .card { padding: 22px 18px; }
+    /* ---------- Phones: one column, form first ---------- */
+    @media (max-width: 860px) {
+      .split { grid-template-columns: 1fr; min-height: 0; }
+      .showcase, .form-side { grid-column: 1; grid-row: auto; } /* back to page order: form, then showcase */
+
+      /* Slim green bar with the logo, above the form */
+      .phone-bar { display: block; background: var(--gradient); padding: 14px 20px; }
+      .phone-bar .logo { width: 32px; height: 32px; }
+      .phone-bar .brand-name { font-size: 1.15rem; }
+
+      .form-wrap { padding: 32px 20px 40px; }
+      .showcase { padding: 40px 20px 48px; }
+      .showcase .brand { display: none; } /* already in the bar at the top */
+      .headline { margin-top: 0; font-size: 1.8rem; }
+      .sample-card { margin: 0 auto; }
+    }
+
+    /* No drawing or spinning for people who've turned animations off.
+       (The script also skips the draw-in for them.) */
+    @media (prefers-reduced-motion: reduce) {
+      .sample-chart svg.spinning { animation: none; }
     }
   </style>
 </head>
 <body>
-  {% include "banner.html" %}
+  <!-- The two-ring logo, drawn once here and reused below with <use> -->
+  <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+    <symbol id="logo" viewBox="0 0 44 44">
+      <circle cx="22" cy="22" r="18" fill="none" stroke="rgba(255,255,255,0.25)" stroke-width="5"/>
+      <circle cx="22" cy="22" r="18" fill="none" stroke="#fff" stroke-width="5"
+              stroke-dasharray="80 200" stroke-linecap="round" transform="rotate(-90 22 22)"/>
+      <circle cx="22" cy="22" r="10" fill="none" stroke="rgba(255,255,255,0.25)" stroke-width="4"/>
+      <circle cx="22" cy="22" r="10" fill="none" stroke="#f0cbbe" stroke-width="4"
+              stroke-dasharray="40 200" stroke-linecap="round" transform="rotate(-90 22 22)"/>
+    </symbol>
+  </svg>
 
-  <main class="page">
-    <div class="card">
-      <!-- Two tabs that switch between /login and /signup -->
-      <nav class="tabs">
-        <a class="tab {{ 'active' if mode == 'login' }}" href="{{ url_for('login') }}">Log in</a>
-        <a class="tab {{ 'active' if mode == 'signup' }}" href="{{ url_for('signup') }}">Sign up</a>
-      </nav>
-
-      {% if mode == "signup" %}
-        <h2>Create your account</h2>
-        <p class="intro">Plan your spending and see where your money actually goes.</p>
-      {% else %}
-        <h2>Welcome back</h2>
-        <p class="intro">Log in to see your budgets.</p>
-      {% endif %}
-
-      <!-- Messages from the app, e.g. "Check your email" or "You've been logged out" -->
-      {% for message in get_flashed_messages() %}
-        <p class="notice" role="status">{{ message }}</p>
-      {% endfor %}
-
-      <!-- novalidate: skip the browser's own pop-up checks, so every problem
-           shows as a friendly message from Flask under the form instead -->
-      <form method="post" action="{{ url_for('signup' if mode == 'signup' else 'login') }}" novalidate>
-        <!-- The page to return to after logging in -->
-        <input type="hidden" name="next" value="{{ next_page }}">
-
-        <div class="field">
-          <label for="email">Email</label>
-          <input type="email" id="email" name="email" value="{{ email }}"
-                 autocomplete="email" required {{ "autofocus" if not email }}>
+  <div class="split">
+    <!-- ========== The form (right half on wide screens, top on phones) ========== -->
+    <div class="form-side">
+      <!-- Phones only: slim bar with the logo -->
+      <header class="phone-bar">
+        <div class="brand">
+          <svg class="logo" aria-hidden="true"><use href="#logo"/></svg>
+          <span class="brand-name serif">Budget App</span>
         </div>
+      </header>
 
-        <div class="field">
-          <label for="password">Password</label>
+      <main class="form-wrap">
+        <div class="form-box">
+          <!-- Two tabs that switch between /login and /signup -->
+          <nav class="tabs">
+            <a class="tab {{ 'active' if mode == 'login' }}" href="{{ url_for('login') }}">Log in</a>
+            <a class="tab {{ 'active' if mode == 'signup' }}" href="{{ url_for('signup') }}">Sign up</a>
+          </nav>
+
           {% if mode == "signup" %}
-            <!-- new-password tells password managers to suggest a strong one -->
-            <input type="password" id="password" name="password" autocomplete="new-password"
-                   minlength="8" required {{ "autofocus" if email }}>
-            <p class="hint">At least 8 characters.</p>
+            <h1 class="serif">Create your account</h1>
+            <p class="intro">Plan your spending and see where your money actually goes.</p>
           {% else %}
-            <input type="password" id="password" name="password" autocomplete="current-password"
-                   required {{ "autofocus" if email }}>
+            <h1 class="serif">Welcome back</h1>
+            <p class="intro">Log in to see your budgets.</p>
+          {% endif %}
+
+          <!-- Messages from the app, e.g. "Check your email" or "You've been logged out" -->
+          {% for message in get_flashed_messages() %}
+            <p class="notice" role="status">{{ message }}</p>
+          {% endfor %}
+
+          <!-- novalidate: skip the browser's own pop-up checks, so every problem
+               shows as a friendly message from Flask under the form instead -->
+          <form method="post" action="{{ url_for('signup' if mode == 'signup' else 'login') }}" novalidate>
+            <!-- The page to return to after logging in -->
+            <input type="hidden" name="next" value="{{ next_page }}">
+
+            <div class="field">
+              <label for="email">Email</label>
+              <input type="email" id="email" name="email" value="{{ email }}"
+                     autocomplete="email" required {{ "autofocus" if not email }}>
+            </div>
+
+            <div class="field">
+              <label for="password">Password</label>
+              {% if mode == "signup" %}
+                <!-- new-password tells password managers to suggest a strong one -->
+                <input type="password" id="password" name="password" autocomplete="new-password"
+                       minlength="8" required {{ "autofocus" if email }}>
+                <p class="hint">At least 8 characters.</p>
+              {% else %}
+                <input type="password" id="password" name="password" autocomplete="current-password"
+                       required {{ "autofocus" if email }}>
+              {% endif %}
+            </div>
+
+            {% if mode == "signup" %}
+              <div class="field">
+                <label for="confirm_password">Confirm password</label>
+                <input type="password" id="confirm_password" name="confirm_password"
+                       autocomplete="new-password" minlength="8" required>
+              </div>
+            {% endif %}
+
+            <button type="submit" class="submit">{{ "Create account" if mode == "signup" else "Log in" }}</button>
+
+            <!-- Friendly error from Flask, under the form. (Passwords are never sent
+                 back to the page, so only the email stays filled in.) -->
+            {% if error %}
+              <p class="error" role="alert">{{ error }}</p>
+            {% endif %}
+          </form>
+
+          {% if mode == "signup" %}
+            <p class="switch">Already have an account? <a href="{{ url_for('login') }}">Log in</a></p>
+          {% else %}
+            <p class="switch">New here? <a href="{{ url_for('signup') }}">Create an account</a></p>
           {% endif %}
         </div>
-
-        {% if mode == "signup" %}
-          <div class="field">
-            <label for="confirm_password">Confirm password</label>
-            <input type="password" id="confirm_password" name="confirm_password"
-                   autocomplete="new-password" minlength="8" required>
-          </div>
-        {% endif %}
-
-        <button type="submit" class="submit">{{ "Create account" if mode == "signup" else "Log in" }}</button>
-
-        <!-- Friendly error from Flask, under the form. (Passwords are never sent
-             back to the page, so only the email stays filled in.) -->
-        {% if error %}
-          <p class="error" role="alert">{{ error }}</p>
-        {% endif %}
-      </form>
-
-      {% if mode == "signup" %}
-        <p class="switch">Already have an account? <a href="{{ url_for('login') }}">Log in</a></p>
-      {% else %}
-        <p class="switch">New here? <a href="{{ url_for('signup') }}">Create an account</a></p>
-      {% endif %}
+      </main>
     </div>
-  </main>
+
+    <!-- ========== Showcase (left half on wide screens, below the form on phones) ========== -->
+    <aside class="showcase">
+      <div class="showcase-inner">
+        <div class="brand">
+          <svg class="logo" aria-hidden="true"><use href="#logo"/></svg>
+          <span class="brand-name serif">Budget App</span>
+        </div>
+
+        <h2 class="headline serif">See where your money actually goes</h2>
+        <p class="tagline">Plan your month, log what you spend, and compare the two at a glance.</p>
+
+        <div class="sample-card">
+          <div class="sample-top">
+            <h3 class="sample-title serif">Your month at a glance</h3>
+            <span class="badge">Sample</span>
+          </div>
+
+          <div class="sample-chart">
+            <!-- The script draws the slices into this SVG and fills in its aria-label -->
+            <svg id="sample-svg" viewBox="0 0 200 200" role="img"></svg>
+            <div class="center" aria-hidden="true">
+              <div class="center-amount serif" id="sample-amount"></div>
+              <div class="center-text" id="sample-text"></div>
+            </div>
+          </div>
+
+          <p class="sample-key">
+            Inner ring: plan · Outer ring: actual<br>
+            <span class="swatch" id="swatch-over"></span>Over plan
+          </p>
+        </div>
+
+        <!-- Small line icons: stroke="currentColor" makes them the panel's cream text color -->
+        <ul class="features">
+          <li>
+            <span class="feature-icon" aria-hidden="true">
+              <!-- pie chart -->
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12a9 9 0 1 1-9-9v9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/>
+              </svg>
+            </span>
+            <div><strong>Plan your month</strong><span>Set a spending limit and split it across categories.</span></div>
+          </li>
+          <li>
+            <span class="feature-icon" aria-hidden="true">
+              <!-- receipt with a plus -->
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M12 8v6M9 11h6"/>
+              </svg>
+            </span>
+            <div><strong>Log what you spend</strong><span>Add purchases in seconds and see them by category.</span></div>
+          </li>
+          <li>
+            <span class="feature-icon" aria-hidden="true">
+              <!-- warning triangle -->
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>
+              </svg>
+            </span>
+            <div><strong>Spot where you went over</strong><span>Red shows exactly which categories went past your plan.</span></div>
+          </li>
+        </ul>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    // ---------- Sample chart (plain SVG, no Chart.js) ----------
+    // Colors (categoryColor, OVER_COLOR, EMPTY_COLOR) come from static/colors.js
+
+    const SAMPLE = {
+      limit: 2000,
+      categories: [
+        { name: "Rent",      planned: 900, spent: 900 },
+        { name: "Groceries", planned: 300, spent: 340 },  // $40 over plan
+        { name: "Insurance", planned: 150, spent: 150 },
+        { name: "Phone",     planned: 60,  spent: 60 },
+        { name: "Fun",       planned: 200, spent: 150 }
+      ]
+    };
+
+    const money = n => "$" + n.toLocaleString("en-US");
+    const svg = document.getElementById("sample-svg");
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    // The rings, built the same way as the dashboard chart.
+    // Each slice is { value, color }.
+    const totalPlanned = SAMPLE.categories.reduce((t, c) => t + c.planned, 0);
+    const totalSpent = SAMPLE.categories.reduce((t, c) => t + c.spent, 0);
+
+    // Inner ring: the plan, then the "unassigned" rest of the limit
+    const inner = SAMPLE.categories.map((c, i) => ({ value: c.planned, color: categoryColor(i) }));
+    inner.push({ value: SAMPLE.limit - totalPlanned, color: EMPTY_COLOR });
+
+    // Outer ring: spending up to each plan, a red slice for anything over,
+    // then the "not spent" rest of the limit
+    const outer = [];
+    SAMPLE.categories.forEach((c, i) => {
+      outer.push({ value: Math.min(c.spent, c.planned), color: categoryColor(i) });
+      if (c.spent > c.planned) outer.push({ value: c.spent - c.planned, color: OVER_COLOR });
+    });
+    outer.push({ value: SAMPLE.limit - totalSpent, color: EMPTY_COLOR });
+
+    // Draws one ring. Each slice is a circle whose stroke is dashed so only
+    // its own arc shows: stroke-dasharray "length rest" draws the arc, and
+    // stroke-dashoffset moves it to where the previous slice ended.
+    // Returns the circles, so they can be animated in.
+    const GAP = 2.5; // small gap between slices, in SVG units
+    function drawRing(slices, radius, width) {
+      const circumference = 2 * Math.PI * radius;
+      let start = 0;
+      return slices.map(slice => {
+        const length = (slice.value / SAMPLE.limit) * circumference;
+        const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        circle.setAttribute("cx", 100);
+        circle.setAttribute("cy", 100);
+        circle.setAttribute("r", radius);
+        circle.setAttribute("fill", "none");
+        circle.setAttribute("stroke", slice.color);
+        circle.setAttribute("stroke-width", width);
+        circle.setAttribute("stroke-dashoffset", -start);
+        circle.setAttribute("transform", "rotate(-90 100 100)"); // start at the top
+        circle.dataset.length = Math.max(0, length - GAP);        // the arc, minus the gap
+        circle.dataset.circumference = circumference;
+        svg.append(circle);
+        start += length;
+        return circle;
+      });
+    }
+
+    const innerCircles = drawRing(inner, 60, 16);
+    const outerCircles = drawRing(outer, 82, 18);
+    const allCircles = [...innerCircles, ...outerCircles]; // inner ring draws first
+
+    // Shows a slice's full arc
+    function showArc(circle) {
+      circle.style.strokeDasharray = `${circle.dataset.length} ${circle.dataset.circumference}`;
+    }
+
+    if (reduceMotion) {
+      // Animations off: show the finished chart, no drawing, no spinning
+      allCircles.forEach(showArc);
+    } else {
+      // Start every slice with no arc, then grow each one a little after the last
+      const STEP = 90;       // ms between slices
+      const DURATION = 600;  // ms for one slice to draw
+      allCircles.forEach((circle, i) => {
+        circle.style.strokeDasharray = `0 ${circle.dataset.circumference}`;
+        circle.style.transition = `stroke-dasharray ${DURATION}ms ease-out ${i * STEP}ms`;
+      });
+      // Wait one frame so the browser sees the empty arcs before they grow
+      requestAnimationFrame(() => requestAnimationFrame(() => allCircles.forEach(showArc)));
+      // When the last slice is done, start the slow turn
+      setTimeout(() => svg.classList.add("spinning"), (allCircles.length - 1) * STEP + DURATION);
+    }
+
+    // Center text (it sits outside the SVG, so it stays still while the rings turn)
+    const left = SAMPLE.limit - totalSpent;
+    document.getElementById("sample-amount").textContent = money(left);
+    document.getElementById("sample-text").textContent = `left of ${money(SAMPLE.limit)}`;
+
+    // Description for screen readers, e.g.
+    // "Sample chart: $1,600 spent of a $2,000 budget, with Groceries $40 over plan"
+    const overs = SAMPLE.categories
+      .filter(c => c.spent > c.planned)
+      .map(c => `${c.name} ${money(c.spent - c.planned)} over plan`);
+    svg.setAttribute("aria-label",
+      `Sample chart: ${money(totalSpent)} spent of a ${money(SAMPLE.limit)} budget` +
+      (overs.length ? `, with ${overs.join(", ")}` : ""));
+
+    // The key's "Over plan" square uses the same rosewood as the chart
+    document.getElementById("swatch-over").style.background = OVER_COLOR;
+  </script>
 </body>
 </html>

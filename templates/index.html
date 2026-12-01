@@ -5,23 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Budget App</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Lora:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='banner.css') }}">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="{{ url_for('static', filename='colors.js') }}"></script>
   <style>
-    :root {
-      --bg: #f5f6f8;
-      --card: #ffffff;
-      --text: #111827;
-      --muted: #6b7280;
-      --line: #e5e7eb;
-      --good: #059669;
-      --bad: #dc2626;
-      --accent: #6366f1;       /* indigo — same as the first chart color */
-      --accent-hover: #4f46e5;
-    }
-
     * { box-sizing: border-box; }
 
     body {
@@ -47,7 +36,7 @@
       flex-wrap: wrap; /* on narrow phones the buttons drop under the title */
       gap: 16px;
     }
-    .page-header h2 { margin: 0; font-size: 1.75rem; font-weight: 700; }
+    .page-header h2 { margin: 0; font-size: 1.75rem; } /* Lora, via class="serif" */
     .page-header p { margin: 4px 0 0; color: var(--muted); }
 
     /* ---------- Buttons ---------- */
@@ -72,17 +61,17 @@
     .no-budget h2 { margin: 0 0 8px; font-size: 1.2rem; }
     .no-budget p { margin: 0 0 20px; color: var(--muted); }
     [hidden] { display: none !important; }
-    .btn-primary { background: var(--accent); color: #fff; }
-    .btn-primary:hover { background: var(--accent-hover); }
-    .btn-primary:focus-visible { outline: 3px solid #c7d2fe; outline-offset: 2px; }
+    .btn-primary { background: var(--brand); color: #fff; }
+    .btn-primary:hover { background: var(--brand-dark); }
+    .btn-primary:focus-visible { outline: 3px solid var(--brand-ring); outline-offset: 2px; }
     .btn-outline {
       display: inline-block;
-      background: #fff;
+      background: var(--card);
       color: var(--text);
       border: 1px solid var(--line);
       text-decoration: none;
     }
-    .btn-outline:hover { border-color: #c7d2fe; color: var(--accent-hover); }
+    .btn-outline:hover { border-color: var(--brand-ring); color: var(--brand-dark); }
     .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
     .btn-secondary { background: transparent; color: var(--muted); }
     .btn-secondary:hover { background: var(--bg); color: var(--text); }
@@ -94,9 +83,10 @@
       padding: 24px;
       width: min(420px, calc(100vw - 32px));
       box-shadow: 0 20px 50px rgba(0, 0, 0, 0.2);
+      background: var(--card);
       color: var(--text);
     }
-    dialog::backdrop { background: rgba(17, 24, 39, 0.4); }
+    dialog::backdrop { background: rgba(var(--shadow), 0.4); }
     dialog h2 { margin: 0 0 20px; font-size: 1.15rem; }
     .field { margin-bottom: 16px; }
     .field label {
@@ -111,13 +101,13 @@
       padding: 10px 12px;
       border: 1px solid var(--line);
       border-radius: 10px;
-      background: #fff;
+      background: var(--card);
       color: var(--text);
     }
     .field input:focus, .field select:focus {
       outline: none;
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px #e0e7ff;
+      border-color: var(--brand);
+      box-shadow: 0 0 0 3px var(--brand-ring);
     }
     .form-error { color: var(--bad); font-size: 0.85rem; margin: 0 0 12px; min-height: 1em; }
     .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
@@ -138,10 +128,9 @@
       padding: 24px;
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
     }
-    .card h2 {
+    .card h2 {         /* Lora, via class="serif" */
       margin: 0 0 16px;
       font-size: 1rem;
-      font-weight: 600;
     }
 
     /* ---------- Summary row (Budget / Spent / Remaining) ---------- */
@@ -187,7 +176,7 @@
       justify-content: center;
       pointer-events: none; /* so hovering still shows tooltips */
     }
-    .center-label .big { font-size: 2rem; font-weight: 700; }
+    .center-label .big { font-size: 2rem; } /* Lora, via class="serif" */
     .center-label .small { font-size: 0.85rem; color: var(--muted); margin-top: 2px; }
     /* ---------- Key under the chart ---------- */
     .chart-key {
@@ -245,13 +234,13 @@
       cursor: pointer;
       text-align: left;
     }
-    .cat-toggle:focus-visible { outline: 3px solid #c7d2fe; outline-offset: 3px; border-radius: 6px; }
-    .chevron { width: 18px; font-size: 1.05rem; line-height: 1; color: #4b5563; }
+    .cat-toggle:focus-visible { outline: 3px solid var(--brand-ring); outline-offset: 3px; border-radius: 6px; }
+    .chevron { width: 18px; font-size: 1.05rem; line-height: 1; color: var(--muted); }
     .count {
       margin-left: 8px;
       padding: 1px 7px;
       border-radius: 999px;
-      background: #f3f4f6;
+      background: var(--track);
       color: var(--muted);
       font-size: 0.72rem;
       font-weight: 500;
@@ -262,7 +251,7 @@
     .purchases {
       margin-left: 24px;          /* indented under the category name */
       padding: 2px 12px;
-      background: #f9fafb;
+      background: var(--bg);
       border-radius: 10px;
       font-size: 0.85rem;
     }
@@ -293,8 +282,8 @@
       color: var(--muted);
       cursor: pointer;
     }
-    .edit-btn:hover { background: #eef2ff; color: var(--accent-hover); }
-    .edit-btn:focus-visible { outline: 3px solid #c7d2fe; }
+    .edit-btn:hover { background: var(--brand-soft); color: var(--brand-dark); }
+    .edit-btn:focus-visible { outline: 3px solid var(--brand-ring); }
 
     /* ---------- Phone-sized screens ---------- */
     @media (max-width: 760px) {
@@ -320,7 +309,7 @@
   <div class="page">
     <div class="page-header">
       <div>
-        <h2 id="month-title">&nbsp;</h2>
+        <h2 id="month-title" class="serif">&nbsp;</h2>
         <p id="subtitle">Spending plan</p>
       </div>
       <div class="header-actions">
@@ -333,7 +322,7 @@
       <!-- One dialog for both adding and editing; the script changes the
            title and buttons to match -->
       <form id="expense-form" novalidate>
-        <h2 id="expense-dialog-title">Add expense</h2>
+        <h2 id="expense-dialog-title" class="serif">Add expense</h2>
         <div class="field">
           <label for="expense-amount">Amount</label>
           <input id="expense-amount" name="amount" type="number" inputmode="decimal"
@@ -363,7 +352,7 @@
 
     <!-- Only shown when this month has no budget (the summary route returns 404) -->
     <section class="card no-budget" id="no-budget" hidden>
-      <h2>No budget for this month yet</h2>
+      <h2 class="serif">No budget for this month yet</h2>
       <p>Set a spending limit and plan your categories to start tracking.</p>
       <a class="btn btn-primary" href="/setup/{{ month }}">Set up budget</a>
     </section>
@@ -385,25 +374,25 @@
 
     <section class="layout">
       <div class="card">
-        <h2>Plan vs. Actual</h2>
+        <h2 class="serif">Plan vs. Actual</h2>
         <div class="chart-wrap">
           <canvas id="chart"></canvas>
           <div class="center-label">
-            <div class="big" id="center-amount">–</div>
+            <div class="big serif" id="center-amount">–</div>
             <div class="small" id="center-text"></div>
           </div>
         </div>
         <div class="chart-key">
           <p>Inner ring: planned &nbsp;·&nbsp; Outer ring: actual</p>
           <p>
-            <span class="key-item"><span class="swatch" style="background:#dc2626"></span>Spent over plan</span>
-            <span class="key-item"><span class="swatch" style="background:#e5e7eb"></span>Not spent / unassigned</span>
+            <span class="key-item"><span class="swatch" id="swatch-over"></span>Spent over plan</span>
+            <span class="key-item"><span class="swatch" id="swatch-empty"></span>Not spent / unassigned</span>
           </p>
         </div>
       </div>
 
       <div class="card">
-        <h2>Breakdown</h2>
+        <h2 class="serif">Breakdown</h2>
         <table>
           <thead>
             <tr>
@@ -421,7 +410,11 @@
   </div>
 
   <script>
-    // Category colors (categoryColor, EMPTY_COLOR) come from static/colors.js
+    // Chart colors (categoryColor, OVER_COLOR, EMPTY_COLOR, SLICE_BORDER) come from static/colors.js
+
+    // The chart key's swatches use the same colors as the chart itself
+    document.getElementById("swatch-over").style.background = OVER_COLOR;
+    document.getElementById("swatch-empty").style.background = EMPTY_COLOR;
 
     const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
     const sum = arr => arr.reduce((a, b) => a + b, 0);
@@ -484,7 +477,7 @@
     // Each ring ends with a transparent slice that fills it up to the scale.
     //
     // Returns { inner, outer }. Each ring is a list of slices like:
-    //   { value: 300, color: "#0ea5e9", label: "Groceries: $300 planned" }
+    //   { value: 300, color: "#d6b16a", label: "Groceries: $300 planned" }
     // A label of null means "no tooltip" (used for the transparent slices).
     function buildRings(limit, categories, planned, actual) {
       const totalPlanned = sum(planned);
@@ -534,7 +527,7 @@
         data: ring.map(slice => slice.value),
         backgroundColor: colors,
         hoverBackgroundColor: colors, // keep the same colors on hover
-        borderColor: "#fff",
+        borderColor: SLICE_BORDER, // card color, so the gaps blend in
         borderWidth: ring.map(slice => slice.color === TRANSPARENT ? 0 : 3),
         hoverOffset: ring.map(slice => slice.color === TRANSPARENT ? 0 : 6),
         sliceLabels: ring.map(slice => slice.label) // our own field, read by the tooltip

@@ -5,22 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Budget App</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Lora:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='banner.css') }}">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="{{ url_for('static', filename='colors.js') }}"></script>
   <style>
-    :root {
-      --brand: #4f46e5;        /* indigo, same as the home page */
-      --brand-dark: #4338ca;
-      --brand-soft: #eef2ff;
-      --text: #111827;
-      --muted: #6b7280;
-      --line: #e5e7eb;
-      --bad: #dc2626;
-      --bad-soft: #fef2f2;
-    }
-
     * { box-sizing: border-box; }
 
     /* Elements with the "hidden" attribute stay hidden even if a rule below
@@ -29,7 +19,7 @@
 
     body {
       margin: 0;
-      background: #ffffff;
+      background: var(--bg);
       color: var(--text);
       font-family: "Inter", system-ui, -apple-system, sans-serif;
     }
@@ -37,7 +27,7 @@
     /* 1040px matches the banner, so the edges line up */
     .page { max-width: 1040px; margin: 0 auto; padding: 32px 16px 48px; }
 
-    .page-title { margin: 0; font-size: 1.75rem; font-weight: 700; letter-spacing: -0.01em; }
+    .page-title { margin: 0; font-size: 1.75rem; letter-spacing: -0.01em; } /* Lora, via class="serif" */
     .page-intro { margin: 6px 0 28px; color: var(--muted); }
 
     /* ---------- Two columns: form on the left, preview on the right ---------- */
@@ -49,12 +39,12 @@
     }
 
     .card {
-      background: #fff;
+      background: var(--card);
       border: 1px solid var(--line);
       border-radius: 16px;
       padding: 24px;
     }
-    .card h2 { margin: 0 0 4px; font-size: 1rem; font-weight: 600; }
+    .card h2 { margin: 0 0 4px; font-size: 1rem; } /* Lora, via class="serif" */
     .card .hint { margin: 0 0 16px; font-size: 0.85rem; color: var(--muted); }
 
     /* ---------- "Copy last month's budget" callout ---------- */
@@ -73,8 +63,8 @@
     .copy-detail { margin: 2px 0 0; font-size: 0.82rem; color: var(--muted); }
     .copy-btn {
       font: inherit; font-size: 0.88rem; font-weight: 600;
-      color: var(--brand); background: #fff;
-      border: 1px solid #c7d2fe; border-radius: 10px;
+      color: var(--brand); background: var(--card);
+      border: 1px solid var(--brand-ring); border-radius: 10px;
       padding: 8px 14px; cursor: pointer; white-space: nowrap;
     }
     .copy-btn:hover { border-color: var(--brand); }
@@ -104,20 +94,20 @@
       padding: 10px 12px;
       border: 1px solid var(--line);
       border-radius: 10px;
-      background: #fff;
+      background: var(--card);
       color: var(--text);
     }
     input[type="text"]:focus {
       outline: none;
       border-color: var(--brand);
-      box-shadow: 0 0 0 3px #e0e7ff;
+      box-shadow: 0 0 0 3px var(--brand-ring);
     }
     /* Room on the left for the "$". (This comes after the rule above so it wins.) */
     .money-input input[type="text"] { padding-left: 26px; }
 
     /* Fields with an error get a red border */
     input.invalid { border-color: var(--bad); }
-    input.invalid:focus { box-shadow: 0 0 0 3px #fee2e2; }
+    input.invalid:focus { box-shadow: 0 0 0 3px var(--bad-soft); }
 
     .limit-field { max-width: 260px; }
     .limit-field input { font-size: 1.1rem; font-weight: 600; }
@@ -162,7 +152,7 @@
       border: none; border-radius: 10px;
       padding: 9px 14px; margin-top: 4px; cursor: pointer;
     }
-    .add-btn:hover { background: #e0e7ff; }
+    .add-btn:hover { background: var(--brand-ring); }
 
     /* ---------- Save / Cancel ---------- */
     .form-actions { display: flex; align-items: center; gap: 16px; margin-top: 28px; }
@@ -193,13 +183,13 @@
       justify-content: center;
       pointer-events: none; /* so hovering still shows tooltips */
     }
-    .center-label .big { font-size: 1.6rem; font-weight: 700; }
+    .center-label .big { font-size: 1.6rem; } /* Lora, via class="serif" */
     .center-label .small { font-size: 0.82rem; color: var(--muted); margin-top: 2px; }
 
     .planned-line { margin: 20px 0 8px; font-size: 0.9rem; color: var(--muted); }
     .planned-line strong { color: var(--text); }
 
-    .bar { height: 8px; background: #f1f5f9; border-radius: 999px; overflow: hidden; }
+    .bar { height: 8px; background: var(--track); border-radius: 999px; overflow: hidden; }
     .bar span {
       display: block; height: 100%; width: 0;
       background: var(--brand); border-radius: 999px;
@@ -229,7 +219,7 @@
     .empty-ring {
       width: 120px; height: 120px;
       border-radius: 50%;
-      border: 14px dashed var(--line);
+      border: 14px dashed var(--dashed);
       margin-bottom: 16px;
     }
     .preview-empty p { margin: 0; max-width: 240px; line-height: 1.5; font-size: 0.9rem; }
@@ -254,7 +244,7 @@
   {% endwith %}
 
   <main class="page">
-    <h2 class="page-title">{{ heading }}</h2>
+    <h2 class="page-title serif">{{ heading }}</h2>
     <p class="page-intro">Set a spending limit, then split it across categories.</p>
 
     <div class="setup-layout">
@@ -281,7 +271,7 @@
 
         <hr class="divider">
 
-        <h2>Categories</h2>
+        <h2 class="serif">Categories</h2>
         <p class="hint">How much you plan to spend on each thing this month.</p>
 
         <div class="row-grid column-labels" aria-hidden="true">
@@ -302,7 +292,7 @@
 
       <!-- ========== Right: live preview ========== -->
       <aside class="card preview" aria-live="polite">
-        <h2>Preview</h2>
+        <h2 class="serif">Preview</h2>
 
         <!-- Before a spending limit is entered -->
         <div class="preview-empty" id="preview-empty">
@@ -315,7 +305,7 @@
           <div class="chart-wrap">
             <canvas id="chart"></canvas>
             <div class="center-label">
-              <div class="big" id="center-amount"></div>
+              <div class="big serif" id="center-amount"></div>
               <div class="small" id="center-text"></div>
             </div>
           </div>
@@ -350,7 +340,7 @@
   <script id="previous-budget" type="application/json">{{ previous|tojson }}</script>
 
   <script>
-    // Category colors (categoryColor, EMPTY_COLOR) come from static/colors.js
+    // Chart colors (categoryColor, EMPTY_COLOR, SLICE_BORDER) come from static/colors.js
 
     // The month comes from the URL (/setup/2026-12). Flask writes it into
     // the <body data-month="..."> attribute when it renders this page.
@@ -449,7 +439,7 @@
       const unassigned = limit - planned;
       const isOver = unassigned < 0;
 
-      // Add the gray "Unassigned" slice, unless the categories already use up the limit
+      // Add the parchment "Unassigned" slice, unless the categories already use up the limit
       if (!isOver) {
         labels.push("Unassigned");
         amounts.push(unassigned);
@@ -481,7 +471,7 @@
           data: {
             labels: labels,
             datasets: [{ data: amounts, backgroundColor: colors,
-                         borderColor: "#fff", borderWidth: 3, hoverOffset: 6 }]
+                         borderColor: SLICE_BORDER, borderWidth: 3, hoverOffset: 6 }]
           },
           options: {
             cutout: "62%",

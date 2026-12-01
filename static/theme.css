@@ -1,0 +1,35 @@
+/* Shared colors and heading font for every page.
+   All colors live here; each template keeps only its own layout styles.
+   Linked from home.html, index.html, setup.html and login.html. */
+
+:root {
+  --brand: #56744a;        /* soft moss green: buttons, links */
+  --brand-dark: #48633e;   /* button hover */
+  --brand-soft: #e9efe1;   /* pale sage: soft buttons, selected states */
+  --brand-ring: #dbe6d1;   /* focus ring around inputs */
+  --blush: #f3e3dc;        /* petal pink: badges like "This month" */
+  --blush-text: #8f5244;   /* text on blush */
+  --bg: #f8f4ec;           /* cream page background */
+  --card: #fffdf9;         /* cards and inputs */
+  --text: #3b3530;         /* soft brown ink instead of black */
+  --muted: #746a5e;
+  --line: #e8dfd0;         /* borders and dividers */
+  --dashed: #d9cfbf;       /* dashed borders (empty months, empty chart) */
+  --track: #efe8dc;        /* progress bar tracks, tab backgrounds */
+  --good: #5b7f4a;         /* "left" / under budget */
+  --bad: #b4503f;          /* rosewood: over budget and errors only */
+  --bad-soft: #f7e6e1;
+  --shadow: 59, 53, 48;    /* --text as r, g, b, for soft warm shadows: rgba(var(--shadow), 0.08) */
+  --gradient:
+    radial-gradient(circle at 92% 4%, rgba(252, 226, 216, 0.5), transparent 34%),
+    linear-gradient(155deg, #4a6541, #627f54 55%, #7d9868);
+}
+
+/* Headings font. Add class="serif" to: the "Budget App" name, page titles,
+   card headings, month names, the big year number and the big amount in
+   the middle of the donut charts. Everything else stays in Inter.
+   (Page styles shouldn't set font-weight on these, so this 600 applies.) */
+.serif {
+  font-family: "Lora", Georgia, serif;
+  font-weight: 600;
+}
