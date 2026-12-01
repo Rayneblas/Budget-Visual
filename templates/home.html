@@ -56,6 +56,15 @@
       text-transform: uppercase; letter-spacing: 0.05em;
     }
     .year-stats .value { font-size: 1.15rem; font-weight: 600; margin-top: 2px; }
+    /* Small "Year overview" button (only when the year has budgets) */
+    .overview-link {
+      font-size: 0.85rem; font-weight: 600; white-space: nowrap;
+      color: var(--brand); background: var(--card);
+      border: 1px solid var(--line); border-radius: 10px;
+      padding: 7px 12px; text-decoration: none;
+    }
+    .overview-link:hover { border-color: var(--brand-ring); background: var(--brand-soft); }
+    .overview-link:focus-visible { outline: 3px solid var(--brand-ring); outline-offset: 2px; }
 
     /* ---------- Month grid ---------- */
     .section-title {
@@ -226,7 +235,8 @@
     }
 
     // The year card: year with arrows, plus totals worked out from the data.
-    // With no budgets in the year, all three stats show "–".
+    // With no budgets in the year, all three stats show "–" and there's
+    // no "Year overview" link.
     function yearCard(year, budgets, range) {
       const tracked = budgets.filter(b => b.set_up);              // months with a budget
       const spent = tracked.reduce((total, b) => total + b.spent, 0);
@@ -245,6 +255,7 @@
             <div><div class="label">Months tracked</div><div class="value">${hasBudgets ? tracked.length : "–"}</div></div>
             <div><div class="label">Under budget</div><div class="value">${hasBudgets ? `${under} of ${tracked.length}` : "–"}</div></div>
           </div>
+          ${hasBudgets ? `<a class="overview-link" href="/year/${year}/statement">Year overview</a>` : ""}
         </section>
       `;
     }

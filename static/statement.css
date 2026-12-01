@@ -1,0 +1,232 @@
+/* Styles for the printable statements: the monthly statement
+   (templates/statement.html) and the year overview (templates/year_statement.html).
+   Both extend templates/statement_base.html. Colors come from theme.css. */
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  font-size: 0.9rem;
+}
+
+/* Statements use one plain sans-serif throughout, like a bank statement:
+   no Lora here, so headings marked .serif (in shared markup) use Plex too */
+.serif { font-family: inherit; }
+
+/* Every number lines up in its column */
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.good { color: var(--good); }
+.bad { color: var(--bad); }
+.muted { color: var(--muted); }
+
+/* ---------- Toolbar (screen only) ---------- */
+.toolbar {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 20px 16px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.back-link { color: var(--muted); font-weight: 500; text-decoration: none; }
+.back-link:hover { color: var(--text); text-decoration: underline; }
+.print-btn {
+  font: inherit; font-weight: 600;
+  color: #fff; background: var(--brand);
+  border: none; border-radius: 10px;
+  padding: 9px 16px; cursor: pointer;
+}
+.print-btn:hover { background: var(--brand-dark); }
+
+/* ---------- The page: a document on the cream background ---------- */
+.page {
+  max-width: 860px;
+  margin: 0 auto 48px;
+  background: var(--card);
+  padding: 44px 48px;
+  border-radius: 6px;
+  box-shadow: 0 8px 30px rgba(var(--shadow), 0.08), 0 1px 3px rgba(var(--shadow), 0.06);
+}
+
+/* Each section is separated by a thin rule */
+section { padding: 24px 0; border-top: 1px solid var(--line); }
+.section-label {
+  margin: 0 0 12px;
+  font-size: 0.7rem; font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.08em;
+}
+
+/* ---------- Header ---------- */
+.doc-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px;
+  padding-bottom: 24px;
+}
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand .logo { width: 36px; height: 36px; }
+.brand-name { font-size: 1.2rem; }
+.doc-meta { text-align: right; line-height: 1.5; }
+.doc-kind { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.1em; color: var(--muted); }
+.doc-month { margin: 2px 0; font-size: 1.7rem; line-height: 1.2; }
+.doc-meta .muted { font-size: 0.82rem; }
+
+/* Status badges: "Complete", "In progress", "Planned" */
+.badge {
+  display: inline-block;
+  margin-left: 6px;
+  vertical-align: middle;
+  font-size: 0.68rem; font-weight: 600;
+  padding: 3px 8px; border-radius: 999px;
+}
+.badge.complete { background: var(--brand-soft); color: var(--brand-dark); }
+.badge.in_progress { background: var(--blush); color: var(--blush-text); }
+.badge.planned { background: var(--track); color: var(--muted); }
+
+/* ---------- Top section: chart | summary | highlights ---------- */
+.overview { display: grid; grid-template-columns: 220px 1fr 1fr; gap: 32px; align-items: start; }
+
+.chart-wrap { position: relative; width: 200px; height: 200px; margin: 0 auto; }
+.chart-wrap canvas { width: 100% !important; height: 100% !important; }
+.center-label {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  pointer-events: none;
+}
+.center-label .big { font-size: 1.35rem; }
+.center-label .small { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+.chart-key { margin: 10px 0 0; text-align: center; font-size: 0.72rem; color: var(--muted); line-height: 1.5; }
+
+/* Label on the left, value on the right */
+.facts { margin: 0; }
+.facts div {
+  display: flex; justify-content: space-between; gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+.facts div:last-child { border-bottom: none; }
+.facts dt { color: var(--muted); white-space: nowrap; }
+.facts dd { margin: 0; font-weight: 600; text-align: right; }
+.facts .result dd { font-size: 1.05rem; }
+.facts dd small { display: block; font-weight: 400; color: var(--muted); text-align: right; }
+.over-list { margin: 0; padding: 0; list-style: none; text-align: right; }
+
+/* ---------- Tables ---------- */
+table { width: 100%; border-collapse: collapse; }
+th {
+  text-align: left;
+  font-size: 0.68rem; font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.06em;
+  padding: 0 8px 8px;
+  border-bottom: 1px solid var(--text);
+}
+td { padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th:first-child, td:first-child { padding-left: 0; }
+th:last-child, td:last-child { padding-right: 0; }
+th.num { text-align: right; }
+tfoot td { font-weight: 700; border-bottom: none; border-top: 1px solid var(--text); }
+
+tr.over-row td { background: var(--bad-soft); }      /* categories over plan */
+.transactions tbody tr:nth-child(even) td { background: var(--bg); } /* light stripe */
+.transactions td.desc { overflow-wrap: anywhere; }    /* long notes wrap */
+.transactions td.date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.dot {
+  display: inline-block; width: 9px; height: 9px;
+  border-radius: 50%; margin-right: 8px; vertical-align: 0;
+}
+.empty { margin: 0; padding: 12px 0; color: var(--muted); }
+
+/* ---------- Footer ---------- */
+.doc-footer {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+/* ---------- Phones: stack the top section ----------
+   (screen only: a printed page is also under 760px wide, but should
+   keep the desktop layout) */
+@media screen and (max-width: 760px) {
+  .page { padding: 28px 20px; border-radius: 0; }
+  .doc-header { flex-direction: column; }
+  .doc-meta { text-align: left; }
+  .overview { grid-template-columns: 1fr; gap: 24px; }
+  .table-scroll { overflow-x: auto; } /* wide tables scroll sideways */
+}
+
+/* ---------- Printing ---------- */
+@page { size: letter; margin: 0.6in; }
+
+@media print {
+  .toolbar { display: none; }
+  body { background: none; font-size: 9.5pt; }
+  .page { max-width: none; margin: 0; padding: 0; box-shadow: none; border-radius: 0; background: none; }
+
+  /* Print background colors as they are (chart, dots, badges, stripes) */
+  body { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+
+  /* Keep the header and summary together on page 1 */
+  .first-page { break-inside: avoid; }
+  /* Never split a row, and repeat each table's header on every page */
+  tr { break-inside: avoid; }
+  thead { display: table-header-group; }
+  tfoot { display: table-row-group; } /* totals only once, at the end (not on every page) */
+  .section-label { break-after: avoid; }
+
+  /* Always three columns on paper, even if the print preview is narrow */
+  .overview { grid-template-columns: 200px 1fr 1fr; gap: 24px; }
+}
+
+/* ---------- Year overview ---------- */
+
+/* Month-by-month bar chart */
+.bar-chart-wrap { position: relative; height: 220px; }
+.bar-chart-wrap canvas { width: 100% !important; height: 100% !important; }
+
+/* Key under the bar chart: color squares and a short line for the limit */
+.swatch {
+  display: inline-block; width: 9px; height: 9px;
+  border-radius: 2px; margin-right: 5px; vertical-align: -1px;
+}
+.limit-mark {
+  display: inline-block; width: 14px; height: 0;
+  border-top: 2.5px solid var(--text);
+  margin-right: 5px; vertical-align: 3px;
+}
+
+/* Green / rosewood small text under a highlight (beats the muted color above) */
+.facts dd small.good { color: var(--good); }
+.facts dd small.bad { color: var(--bad); }
+
+/* Month names in the months table link to each month's statement */
+.month-link { color: var(--brand); font-weight: 600; text-decoration: none; }
+.month-link:hover { text-decoration: underline; }
+.footnote { margin: 8px 0 0; font-size: 0.75rem; color: var(--muted); }
+
+/* "No budgets in 2026 yet" */
+.empty-year { text-align: center; padding: 40px 0 48px; }
+.empty-year h2 { margin: 0 0 8px; font-size: 1.4rem; }
+.empty-year p { margin: 0 0 20px; color: var(--muted); }
+.home-btn {
+  display: inline-block;
+  font-weight: 600; color: #fff; background: var(--brand);
+  border-radius: 10px; padding: 10px 18px; text-decoration: none;
+}
+.home-btn:hover { background: var(--brand-dark); }
+
+@media print {
+  /* Links print as plain text, with no URL after them */
+  .month-link { color: inherit; font-weight: 500; }
+  .keep-together { break-inside: avoid; } /* don't split the bar chart across pages */
+  a[href]::after { content: none !important; }
+}

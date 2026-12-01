@@ -1,3 +1,4 @@
+import calendar
 import math
 from datetime import date, datetime
 
@@ -417,6 +418,25 @@ def in_use_message(categories):
             f"removed or renamed. Add them back to save your changes.")
 
 
+def category_totals(budget_id):
+    """Each planned category with its planned amount and total spent.
+
+    Used by the dashboard summary and the statement.
+    """
+    # One row per planned category, with the total spent in it.
+    # LEFT JOIN keeps categories with no expenses yet (total 0).
+    # GROUP BY adds up each category's expenses; ORDER BY position keeps
+    # the categories in their saved order, so their colors stay the same.
+    return db.query(
+        "select p.category, p.amount as planned, coalesce(sum(e.amount), 0) as actual "
+        "from planned_expenses p "
+        "left join expenses e on e.budget_id = p.budget_id and e.category = p.category "
+        "where p.budget_id = %s "
+        "group by p.id, p.category, p.amount, p.position "
+        "order by p.position",
+        (budget_id,))
+
+
 @app.route("/budgets/<month>/summary")
 @auth.login_required
 def summary(month):
@@ -425,18 +445,7 @@ def summary(month):
     if budget is None:
         return no_budget()
 
-    # One row per planned category, with the total spent in it.
-    # LEFT JOIN keeps categories with no expenses yet (total 0).
-    # GROUP BY adds up each category's expenses; ORDER BY position keeps
-    # the categories in their saved order, so their colors stay the same.
-    rows = db.query(
-        "select p.category, p.amount as planned, coalesce(sum(e.amount), 0) as actual "
-        "from planned_expenses p "
-        "left join expenses e on e.budget_id = p.budget_id and e.category = p.category "
-        "where p.budget_id = %s "
-        "group by p.id, p.category, p.amount, p.position "
-        "order by p.position",
-        (budget["id"],))
+    rows = category_totals(budget["id"])
 
     limit = to_float(budget["spending_limit"])
     actual = [to_float(row["actual"]) for row in rows]
@@ -607,6 +616,251 @@ def delete_expense(month, expense_id):
     db.get_db().commit()
     return jsonify({"deleted": row["id"]})
 
+
+# ---------- Monthly statement ----------
+
+@app.template_filter("money")
+def money(value):
+    """Money with cents for the statement: 1550 -> "$1,550.00", -12.5 -> "-$12.50"."""
+    sign = "-" if value < 0 else ""
+    return f"{sign}${abs(value):,.2f}"
+
+
+def short_date(day):
+    """date(2026, 11, 3) -> "Nov 3"."""
+    return f"{day:%b} {day.day}"
+
+
+def long_date(day):
+    """date(2026, 11, 30) -> "November 30, 2026"."""
+    return f"{day:%B} {day.day}, {day.year}"
+
+
+# How each status reads on the statements
+STATUS_LABELS = {"complete": "Complete", "in_progress": "In progress", "planned": "Planned"}
+
+
+def month_status(month):
+    """"complete" for past months, "in_progress" for this month, "planned" for future ones."""
+    this_month, _ = current_and_next_month()
+    # "YYYY-MM" text sorts in date order, so < and > compare months
+    if month < this_month:
+        return "complete"
+    if month == this_month:
+        return "in_progress"
+    return "planned"
+
+
+def month_statement(budget):
+    """Everything the statement shows for one budget, worked out in one place.
+
+    budget is a row from find_budget(). Kept separate from the route so the
+    year overview can reuse it later. Money is rounded to cents throughout,
+    so tiny float leftovers never show up as "$0.00 over".
+    """
+    month = budget["month"]
+    year, month_number = map(int, month.split("-"))
+    days_in_month = calendar.monthrange(year, month_number)[1]
+    first_day = date(year, month_number, 1)
+    last_day = date(year, month_number, days_in_month)
+    status = month_status(month)
+    limit = to_float(budget["spending_limit"])
+
+    # ----- Categories: planned vs. spent -----
+    rows = category_totals(budget["id"])
+    total_planned = round(sum(to_float(r["planned"]) for r in rows), 2)
+    total_spent = round(sum(to_float(r["actual"]) for r in rows), 2)
+
+    categories = []
+    for i, row in enumerate(rows):
+        planned = to_float(row["planned"])
+        spent = to_float(row["actual"])
+        categories.append({
+            "name": row["category"],
+            "color_index": i,                          # same color as on the dashboard
+            "planned": planned,
+            "spent": spent,
+            "difference": round(spent - planned, 2),   # above 0 means over plan
+            # Share of everything spent this month (None if nothing was spent)
+            "share": spent / total_spent * 100 if total_spent else None,
+        })
+
+    # ----- Transactions, oldest first, with a running balance -----
+    expense_rows = db.query(
+        "select category, amount, spent_on, note from expenses "
+        "where budget_id = %s order by spent_on, id",
+        (budget["id"],))
+    transactions = []
+    balance = limit
+    for row in expense_rows:
+        amount = to_float(row["amount"])
+        balance = round(balance - amount, 2)  # goes down like a bank balance
+        transactions.append({
+            "date": short_date(row["spent_on"]),
+            "description": row["note"] or row["category"],
+            "category": row["category"],
+            "color_index": next((c["color_index"] for c in categories
+                                 if c["name"] == row["category"]), 0),
+            "amount": amount,
+            "remaining": balance,
+        })
+
+    # ----- Saved / over / left so far -----
+    remaining = round(limit - total_spent, 2)
+    if remaining < 0:
+        result_label, center_text = "Over by", "over budget"
+    elif status == "complete":
+        result_label, center_text = "Saved", "saved"
+    else:
+        result_label, center_text = "Left so far", "left so far"
+
+    # ----- Highlights -----
+    # Days to average over: the whole month once it's over, the days so far
+    # for this month, and none for a future month
+    if status == "complete":
+        days_elapsed = days_in_month
+    elif status == "in_progress":
+        days_elapsed = date.today().day
+    else:
+        days_elapsed = 0
+
+    biggest = max(transactions, key=lambda t: t["amount"]) if transactions else None
+    largest = max(categories, key=lambda c: c["spent"]) if total_spent > 0 else None
+
+    return {
+        "month": month,
+        "month_label": month_label_for(month),
+        "month_name": f"{first_day:%B}",
+        "period": f"{short_date(first_day)} – {short_date(last_day)}, {year}",
+        "status": status,
+        "status_label": STATUS_LABELS[status],
+        "spending_limit": limit,
+        "total_planned": total_planned,
+        "total_spent": total_spent,
+        "remaining": remaining,
+        "result_label": result_label,       # "Saved", "Over by" or "Left so far"
+        "result_amount": abs(remaining),
+        "is_over": remaining < 0,
+        "center_text": center_text,         # the small line in the middle of the chart
+        "percent_used": total_spent / limit * 100,
+        "categories": categories,
+        "over_plan": [c for c in categories if c["difference"] > 0],
+        "largest_category": largest,
+        "biggest_purchase": biggest,
+        "purchase_count": len(transactions),
+        "average_per_day": total_spent / days_elapsed if days_elapsed else None,
+        "transactions": transactions,
+    }
+
+
+@app.route("/month/<month>/statement")
+@auth.login_required
+def statement(month):
+    """Printable end-of-month statement, e.g. /month/2026-11/statement.
+
+    Rendered on the server (no fetch), so everything is on the page
+    before the browser prints it.
+    """
+    budget = find_budget(month) if is_valid_month(month) else None
+    if budget is None:
+        abort(404)
+    s = month_statement(budget)
+    return render_template("statement.html", s=s,
+                           back_url=f"/month/{month}", back_label=f"Back to {s['month_name']}",
+                           generated=long_date(date.today()))
+
+
+
+# ---------- Year overview ----------
+
+def year_statement(year):
+    """Everything the year overview shows, built from month_statement() for
+    each of this user's budgets in that year. Returns None if there are none.
+
+    Only complete months count toward "net saved", "under vs. over", the
+    best and toughest month and the monthly average, because a month that
+    isn't over yet would make those numbers look better than they are.
+    """
+    # month like '2026-%' matches every month in 2026 ("YYYY-MM" text).
+    # Only this user's budgets, oldest first.
+    budgets = db.query(
+        "select id, month, spending_limit from budgets "
+        "where user_id = %s and month like %s order by month",
+        (data_owner_id(), f"{year}-%"))
+    if not budgets:
+        return None
+
+    # One full monthly statement per budget (two small queries each, so at
+    # most 24 queries for a full year)
+    months = [month_statement(b) for b in budgets]
+    complete = [m for m in months if m["status"] == "complete"]
+
+    # ----- Categories: add up the same category name across months -----
+    # In the order they first appear, which also decides their colors
+    categories = {}
+    for m in months:
+        for c in m["categories"]:
+            if c["name"] not in categories:
+                categories[c["name"]] = {"name": c["name"], "color_index": len(categories),
+                                         "planned": 0, "spent": 0, "months_over": 0}
+            total = categories[c["name"]]
+            total["planned"] += c["planned"]
+            total["spent"] += c["spent"]
+            if c["difference"] > 0:
+                total["months_over"] += 1
+    categories = list(categories.values())
+    for c in categories:
+        c["planned"] = round(c["planned"], 2)
+        c["spent"] = round(c["spent"], 2)
+        c["difference"] = round(c["spent"] - c["planned"], 2)  # above 0 means over plan
+
+    # ----- Summary -----
+    total_budgeted = round(sum(m["spending_limit"] for m in months), 2)
+    total_planned = round(sum(c["planned"] for c in categories), 2)
+    total_spent = round(sum(m["total_spent"] for m in months), 2)
+    net_saved = round(sum(m["remaining"] for m in complete), 2)
+    months_under = sum(1 for m in complete if m["remaining"] >= 0)
+
+    # ----- Highlights -----
+    most_saved = max(complete, key=lambda m: m["remaining"], default=None)
+    most_over = min(complete, key=lambda m: m["remaining"], default=None)
+    often_over = max(categories, key=lambda c: c["months_over"], default=None)  # first one wins a tie
+
+    return {
+        "year": year,
+        # "August – December 2026", or just "August 2026" for a single month
+        "months_covered": (months[0]["month_label"] if len(months) == 1 else
+                           f"{months[0]['month_name']} – {months[-1]['month_label']}"),
+        "months": months,
+        "complete_count": len(complete),
+        "has_unfinished": len(complete) < len(months),  # a month in progress or planned
+        "total_budgeted": total_budgeted,
+        "total_planned": total_planned,
+        "total_spent": total_spent,
+        "net_saved": net_saved,
+        "months_under": months_under,
+        "months_over": len(complete) - months_under,
+        "average_spent": (round(sum(m["total_spent"] for m in complete) / len(complete), 2)
+                          if complete else None),
+        "best_month": most_saved if most_saved and most_saved["remaining"] >= 0 else None,
+        "toughest_month": most_over if most_over and most_over["remaining"] < 0 else None,
+        "often_over": often_over if often_over and often_over["months_over"] > 0 else None,
+        "largest_category": max(categories, key=lambda c: c["spent"]) if total_spent > 0 else None,
+        "categories": categories,
+    }
+
+
+@app.route("/year/<int:year>/statement")
+@auth.login_required
+def year_overview(year):
+    """Printable overview of one year, e.g. /year/2026/statement."""
+    page = {"back_url": f"/?year={year}", "back_label": f"Back to {year}",
+            "generated": long_date(date.today())}
+    y = year_statement(year)
+    if y is None:
+        # Not an error: a friendly page with a link back home
+        return render_template("year_statement_empty.html", year=year, **page)
+    return render_template("year_statement.html", y=y, **page)
 
 if __name__ == "__main__":
     app.run(debug=True, port=5001)

@@ -1,0 +1,288 @@
+{# Printable overview of one year, e.g. /year/2026/statement.
+   Shares its frame and styles with the monthly statement: see
+   statement_base.html and static/statement.css.
+   y comes from year_statement() in app.py. #}
+{% extends "statement_base.html" %}
+
+{% block title %}Budget Overview - {{ y.year }}{% endblock %}
+
+{% block kind %}YEAR OVERVIEW{% endblock %}
+
+{% block heading %}{{ y.year }}{% endblock %}
+
+{% block period %}{{ y.months_covered }}{% endblock %}
+
+{% block overview %}
+      <!-- ========== Chart, summary and highlights ========== -->
+      <section class="overview">
+        <div>
+          <div class="chart-wrap">
+            <canvas id="chart" aria-label="Plan vs. actual by category for {{ y.year }}" role="img"></canvas>
+            <div class="center-label">
+              <div class="big serif">{{ y.total_spent|money }}</div>
+              <div class="small">spent of {{ y.total_budgeted|money }}</div>
+            </div>
+          </div>
+          <p class="chart-key">Inner ring: plan · Outer ring: actual<br>(all months added up)</p>
+        </div>
+
+        <div>
+          <h2 class="section-label">Summary</h2>
+          <dl class="facts">
+            <div><dt>Total budgeted</dt><dd class="num">{{ y.total_budgeted|money }}</dd></div>
+            <div><dt>Total spent</dt><dd class="num">{{ y.total_spent|money }}</dd></div>
+            <div class="result">
+              {% if y.complete_count == 0 %}
+                <dt>Net saved</dt><dd class="num">–</dd>
+              {% elif y.net_saved < 0 %}
+                <dt>Net over</dt><dd class="num bad">{{ (-y.net_saved)|money }}</dd>
+              {% else %}
+                <dt>Net saved</dt><dd class="num good">{{ y.net_saved|money }}</dd>
+              {% endif %}
+            </div>
+            <div>
+              <dt>Under budget</dt>
+              <dd class="num">
+                {% if y.complete_count %}{{ y.months_under }} of {{ y.complete_count }}{% else %}–{% endif %}
+                <small>{{ y.months_over }} over</small>
+              </dd>
+            </div>
+            <div>
+              <dt>Average per month</dt>
+              <dd class="num">{{ y.average_spent|money if y.average_spent is not none else "–" }}</dd>
+            </div>
+          </dl>
+          {% if y.has_unfinished %}
+            <p class="footnote">Only complete months count toward net saved, under/over and the average.</p>
+          {% endif %}
+        </div>
+
+        <div>
+          <h2 class="section-label">Highlights</h2>
+          <dl class="facts">
+            <div>
+              <dt>Best month</dt>
+              <dd class="num">
+                {% if y.best_month %}
+                  {{ y.best_month.month_name }}
+                  <small class="good">Saved {{ y.best_month.remaining|money }}</small>
+                {% else %}–{% endif %}
+              </dd>
+            </div>
+            <div>
+              <dt>Toughest month</dt>
+              <dd class="num">
+                {% if y.toughest_month %}
+                  {{ y.toughest_month.month_name }}
+                  <small class="bad">Over by {{ y.toughest_month.result_amount|money }}</small>
+                {% elif y.complete_count %}
+                  <span class="good">No month went over</span>
+                {% else %}–{% endif %}
+              </dd>
+            </div>
+            <div>
+              <dt>Often over plan</dt>
+              <dd>
+                {% if y.often_over %}
+                  {{ y.often_over.name }}
+                  <small>over in {{ y.often_over.months_over }} month{{ "s" if y.often_over.months_over != 1 }}</small>
+                {% else %}
+                  <span class="good">No category went over</span>
+                {% endif %}
+              </dd>
+            </div>
+            <div>
+              <dt>Largest category</dt>
+              <dd class="num">
+                {% if y.largest_category %}
+                  {{ y.largest_category.name }}
+                  <small>{{ y.largest_category.spent|money }}</small>
+                {% else %}–{% endif %}
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+{% endblock %}
+
+{% block sections %}
+    <!-- ========== Month by month bar chart ========== -->
+    <section class="keep-together">
+      <h2 class="section-label">Month by month</h2>
+      <div class="bar-chart-wrap">
+        <canvas id="bar-chart" role="img"
+                aria-label="Spending per month in {{ y.year }}, with each month's limit"></canvas>
+      </div>
+      <p class="chart-key">
+        <span class="swatch" style="background: var(--brand)"></span>Under limit
+        &nbsp;·&nbsp; <span class="swatch" style="background: var(--bad)"></span>Over limit
+        &nbsp;·&nbsp; <span class="limit-mark"></span>Limit
+      </p>
+    </section>
+
+    <!-- ========== Months table ========== -->
+    <section>
+      <h2 class="section-label">Months</h2>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Month</th>
+              <th class="num">Limit</th>
+              <th class="num">Spent</th>
+              <th class="num">Saved / Over</th>
+              <th class="num">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for m in y.months %}
+              <tr class="{{ 'over-row' if m.is_over and m.status == 'complete' }}">
+                <!-- Opens that month's statement (prints as plain text) -->
+                <td><a class="month-link" href="/month/{{ m.month }}/statement">{{ m.month_label }}</a></td>
+                <td class="num">{{ m.spending_limit|money }}</td>
+                <td class="num">{{ m.total_spent|money }}</td>
+                <!-- "Saved $X", "Over by $X" or "Left so far $X", like the monthly statement -->
+                <td class="num {{ 'bad' if m.is_over else ('good' if m.status == 'complete' else 'muted') }}">
+                  {{ m.result_label }} {{ m.result_amount|money }}
+                </td>
+                <td class="num"><span class="badge {{ m.status }}">{{ m.status_label }}</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td>Total</td>
+              <td class="num">{{ y.total_budgeted|money }}</td>
+              <td class="num">{{ y.total_spent|money }}</td>
+              <td class="num {{ 'bad' if y.net_saved < 0 else 'good' }}">
+                {% if y.complete_count == 0 %}–
+                {% elif y.net_saved < 0 %}Net over {{ (-y.net_saved)|money }}
+                {% else %}Net saved {{ y.net_saved|money }}{% endif %}
+              </td>
+              <td class="num muted">{{ y.complete_count }} complete</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+
+    <!-- ========== Categories table ========== -->
+    <section>
+      <h2 class="section-label">Categories</h2>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Category</th>
+              <th class="num">Planned</th>
+              <th class="num">Spent</th>
+              <th class="num">Difference</th>
+              <th class="num">Months over plan</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for c in y.categories %}
+              <tr class="{{ 'over-row' if c.difference > 0 }}">
+                <td><span class="dot" data-color-index="{{ c.color_index }}"></span>{{ c.name }}</td>
+                <td class="num">{{ c.planned|money }}</td>
+                <td class="num">{{ c.spent|money }}</td>
+                {% if c.difference > 0 %}
+                  <td class="num bad">{{ c.difference|money }} over</td>
+                {% elif c.difference < 0 %}
+                  <td class="num good">{{ (-c.difference)|money }} under</td>
+                {% else %}
+                  <td class="num muted">On plan</td>
+                {% endif %}
+                <td class="num {{ 'bad' if c.months_over }}">{{ c.months_over or "–" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+{% endblock %}
+
+{% block footer_text %}Year overview for {{ y.year }}{% endblock %}
+
+{% block scripts %}
+  <!-- The numbers the charts need, written by Flask (tojson makes them safe to put here) -->
+  <script id="chart-data" type="application/json">{{ {
+    "limit": y.total_budgeted,
+    "categories": y.categories | map(attribute="name") | list,
+    "planned": y.categories | map(attribute="planned") | list,
+    "actual": y.categories | map(attribute="spent") | list,
+    "months": y.months | map(attribute="month_name") | list,
+    "limits": y.months | map(attribute="spending_limit") | list,
+    "spent": y.months | map(attribute="total_spent") | list
+  } | tojson }}</script>
+
+  <script>
+    // Colors come from static/colors.js and theme.css;
+    // buildRings and createRingsChart from static/chart.js
+    const data = JSON.parse(document.getElementById("chart-data").textContent);
+
+    // Both charts are drawn at once (no animation) so they're ready to print,
+    // and at double resolution so they stay sharp in the PDF
+    const PRINT_OPTIONS = { animation: false, devicePixelRatio: 2, maintainAspectRatio: false };
+
+    // ---------- Two-ring chart of the whole year ----------
+    // The "limit" is every month's limit added up
+    const rings = buildRings(data.limit, data.categories, data.planned, data.actual);
+    createRingsChart(document.getElementById("chart"), rings, PRINT_OPTIONS);
+
+    // ---------- Month by month bar chart ----------
+    // Read the theme colors from theme.css, so they're only written down once
+    const css = getComputedStyle(document.documentElement);
+    const color = name => css.getPropertyValue(name).trim();
+
+    const money = n => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
+    // Green when a month stayed within its limit, rosewood when it went over
+    const barColors = data.spent.map((spent, i) => spent > data.limits[i] ? color("--bad") : color("--brand"));
+
+    new Chart(document.getElementById("bar-chart"), {
+      type: "bar",
+      data: {
+        labels: data.months.map(name => name.slice(0, 3)), // "August" -> "Aug"
+        datasets: [
+          {
+            // Each month's limit, drawn as a short flat line across its bar
+            type: "line",
+            label: "Limit",
+            data: data.limits,
+            showLine: false,
+            pointStyle: "line",
+            pointRadius: 16,
+            pointHoverRadius: 16,
+            borderColor: color("--text"),
+            borderWidth: 2.5,
+            order: 0 // drawn on top of the bars
+          },
+          {
+            label: "Spent",
+            data: data.spent,
+            backgroundColor: barColors,
+            borderRadius: 6,
+            maxBarThickness: 44,
+            order: 1
+          }
+        ]
+      },
+      options: {
+        ...PRINT_OPTIONS,
+        plugins: {
+          legend: { display: false }, // the key under the chart explains the colors
+          tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${money(ctx.parsed.y)}` } }
+        },
+        scales: {
+          x: { grid: { display: false }, ticks: { color: color("--muted") } },
+          y: {
+            beginAtZero: true,
+            grid: { color: color("--line") },
+            border: { display: false },
+            ticks: { color: color("--muted"), callback: value => "$" + value.toLocaleString("en-US") }
+          }
+        }
+      }
+    });
+  </script>
+{% endblock %}

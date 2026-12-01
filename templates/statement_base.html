@@ -1,0 +1,89 @@
+{# The shared frame for the printable statements: head, toolbar, header and
+   footer. The monthly statement (statement.html) and the year overview
+   (year_statement.html) extend it and fill in the blocks below.
+
+   Pages pass: back_url, back_label, generated (today's date as text).
+   Blocks: title, kind, heading, period, overview, sections, footer_text,
+   scripts. A page can empty the "print_button" block (the empty year
+   page does, since there's nothing to print). #}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Also the suggested file name when saving as PDF -->
+  <title>{% block title %}{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <!-- IBM Plex Sans: a plain, businesslike font, like a bank statement -->
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='statement.css') }}">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="{{ url_for('static', filename='colors.js') }}"></script>
+  <script src="{{ url_for('static', filename='chart.js') }}"></script>
+</head>
+<body>
+  <!-- Screen only (hidden when printing) -->
+  <nav class="toolbar">
+    <a class="back-link" href="{{ back_url }}">← {{ back_label }}</a>
+    {% block print_button %}
+      <button class="print-btn" type="button" onclick="window.print()">Download PDF</button>
+    {% endblock %}
+  </nav>
+
+  <main class="page">
+    <!-- The header and the overview stay together on page 1 when printing -->
+    <div class="first-page">
+      <header class="doc-header">
+        <div class="brand">
+          <!-- Two-ring logo, in green on the white page -->
+          <svg class="logo" viewBox="0 0 44 44" aria-hidden="true">
+            <circle cx="22" cy="22" r="18" fill="none" stroke="var(--track)" stroke-width="5"/>
+            <circle cx="22" cy="22" r="18" fill="none" stroke="var(--brand)" stroke-width="5"
+                    stroke-dasharray="80 200" stroke-linecap="round" transform="rotate(-90 22 22)"/>
+            <circle cx="22" cy="22" r="10" fill="none" stroke="var(--track)" stroke-width="4"/>
+            <circle cx="22" cy="22" r="10" fill="none" stroke="var(--blush-text)" stroke-width="4"
+                    stroke-dasharray="40 200" stroke-linecap="round" transform="rotate(-90 22 22)"/>
+          </svg>
+          <span class="brand-name serif">Budget App</span>
+        </div>
+
+        <div class="doc-meta">
+          <div class="doc-kind">{% block kind %}{% endblock %}</div>
+          <h1 class="doc-month serif">{% block heading %}{% endblock %}</h1>
+          <div>{% block period %}{% endblock %}</div>
+          {% if current_email %}<div class="muted">{{ current_email }}</div>{% endif %}
+          <div class="muted">Generated {{ generated }}</div>
+        </div>
+      </header>
+
+      {% block overview %}{% endblock %}
+    </div>
+
+    {% block sections %}{% endblock %}
+
+    <footer class="doc-footer">
+      Budget App · {% block footer_text %}{% endblock %} · Generated {{ generated }}
+    </footer>
+  </main>
+
+  <script>
+    // Color dots: the same color for each category as on the dashboard
+    // (categoryColor comes from static/colors.js)
+    document.querySelectorAll(".dot[data-color-index]").forEach(dot => {
+      dot.style.background = categoryColor(Number(dot.dataset.colorIndex));
+    });
+  </script>
+  <script>
+    // Charts are drawn on a canvas, so they need the font set separately
+    // (before the page's own script below draws them)
+    Chart.defaults.font.family = '"IBM Plex Sans", "Helvetica Neue", Arial, sans-serif';
+  </script>
+  {% block scripts %}{% endblock %}
+  <script>
+    // If the charts were drawn before IBM Plex Sans finished loading,
+    // redraw them once it has
+    document.fonts.ready.then(() => Object.values(Chart.instances).forEach(chart => chart.update()));
+  </script>
+</body>
+</html>

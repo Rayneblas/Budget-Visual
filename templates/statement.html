@@ -1,0 +1,203 @@
+{# Printable end-of-month statement for one budget, e.g. /month/2026-11/statement.
+   The frame (head, toolbar, header, footer) and styles are shared with the
+   year overview: see statement_base.html and static/statement.css.
+   s comes from month_statement() in app.py. #}
+{% extends "statement_base.html" %}
+
+{% block title %}Budget Statement - {{ s.month_label }}{% endblock %}
+
+{% block kind %}MONTHLY STATEMENT{% endblock %}
+
+{% block heading %}
+  {{ s.month_label }}
+  <span class="badge {{ s.status }}">{{ s.status_label }}</span>
+{% endblock %}
+
+{% block period %}{{ s.period }}{% endblock %}
+
+{% block overview %}
+      <!-- ========== Chart, summary and highlights ========== -->
+      <section class="overview">
+        <div>
+          <div class="chart-wrap">
+            <canvas id="chart" aria-label="Plan vs. actual chart for {{ s.month_label }}" role="img"></canvas>
+            <div class="center-label">
+              <div class="big serif {{ 'bad' if s.is_over }}">{{ s.result_amount|money }}</div>
+              <div class="small">{{ s.center_text }}</div>
+            </div>
+          </div>
+          <p class="chart-key">Inner ring: plan · Outer ring: actual</p>
+        </div>
+
+        <div>
+          <h2 class="section-label">Summary</h2>
+          <dl class="facts">
+            <div><dt>Spending limit</dt><dd class="num">{{ s.spending_limit|money }}</dd></div>
+            <div><dt>Total planned</dt><dd class="num">{{ s.total_planned|money }}</dd></div>
+            <div><dt>Total spent</dt><dd class="num">{{ s.total_spent|money }}</dd></div>
+            <div class="result">
+              <dt>{{ s.result_label }}</dt>
+              <!-- Green when saved or still under, rosewood when over -->
+              <dd class="num {{ 'bad' if s.is_over else 'good' }}">{{ s.result_amount|money }}</dd>
+            </div>
+            <div><dt>Budget used</dt><dd class="num">{{ "%.0f"|format(s.percent_used) }}%</dd></div>
+          </dl>
+        </div>
+
+        <div>
+          <h2 class="section-label">Highlights</h2>
+          <dl class="facts">
+            <div>
+              <dt>Over plan</dt>
+              <dd>
+                {% if s.over_plan %}
+                  <ul class="over-list">
+                    {% for c in s.over_plan %}
+                      <li class="bad">{{ c.name }} <span class="num">{{ c.difference|money }}</span></li>
+                    {% endfor %}
+                  </ul>
+                {% else %}
+                  <span class="good">Every category stayed within plan</span>
+                {% endif %}
+              </dd>
+            </div>
+            <div>
+              <dt>Largest category</dt>
+              <dd class="num">
+                {% if s.largest_category %}
+                  {{ s.largest_category.name }}
+                  <small>{{ s.largest_category.spent|money }}</small>
+                {% else %}–{% endif %}
+              </dd>
+            </div>
+            <div>
+              <dt>Biggest purchase</dt>
+              <dd class="num">
+                {% if s.biggest_purchase %}
+                  {{ s.biggest_purchase.amount|money }}
+                  <small>{{ s.biggest_purchase.description }} · {{ s.biggest_purchase.date }}</small>
+                {% else %}–{% endif %}
+              </dd>
+            </div>
+            <div><dt>Purchases</dt><dd class="num">{{ s.purchase_count }}</dd></div>
+            <div>
+              <dt>Average per day</dt>
+              <dd class="num">{{ s.average_per_day|money if s.average_per_day is not none else "–" }}</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+{% endblock %}
+
+{% block sections %}
+    <!-- ========== Category summary ========== -->
+    <section>
+      <h2 class="section-label">Category summary</h2>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Category</th>
+              <th class="num">Planned</th>
+              <th class="num">Spent</th>
+              <th class="num">Difference</th>
+              <th class="num">% of spending</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for c in s.categories %}
+              <tr class="{{ 'over-row' if c.difference > 0 }}">
+                <td><span class="dot" data-color-index="{{ c.color_index }}"></span>{{ c.name }}</td>
+                <td class="num">{{ c.planned|money }}</td>
+                <td class="num">{{ c.spent|money }}</td>
+                {% if c.difference > 0 %}
+                  <td class="num bad">{{ c.difference|money }} over</td>
+                {% elif c.difference < 0 %}
+                  <td class="num good">{{ (-c.difference)|money }} under</td>
+                {% else %}
+                  <td class="num muted">On plan</td>
+                {% endif %}
+                <td class="num">{{ "%.0f%%"|format(c.share) if c.share is not none else "–" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot>
+            {% set total_difference = s.total_spent - s.total_planned %}
+            <tr>
+              <td>Total</td>
+              <td class="num">{{ s.total_planned|money }}</td>
+              <td class="num">{{ s.total_spent|money }}</td>
+              {% if total_difference > 0.004 %}
+                <td class="num bad">{{ total_difference|money }} over</td>
+              {% elif total_difference < -0.004 %}
+                <td class="num good">{{ (-total_difference)|money }} under</td>
+              {% else %}
+                <td class="num muted">On plan</td>
+              {% endif %}
+              <td class="num">{{ "100%" if s.total_spent else "–" }}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+
+    <!-- ========== Transactions ========== -->
+    <section>
+      <h2 class="section-label">Transactions</h2>
+      {% if s.transactions %}
+        <div class="table-scroll">
+          <table class="transactions">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Description</th>
+                <th>Category</th>
+                <th class="num">Amount</th>
+                <th class="num">Remaining</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for t in s.transactions %}
+                <tr>
+                  <td class="date">{{ t.date }}</td>
+                  <td class="desc">{{ t.description }}</td>
+                  <td><span class="dot" data-color-index="{{ t.color_index }}"></span>{{ t.category }}</td>
+                  <td class="num">{{ t.amount|money }}</td>
+                  <!-- Starts at the limit and goes down; below $0 it shows in rosewood with a minus -->
+                  <td class="num {{ 'bad' if t.remaining < 0 }}">{{ t.remaining|money }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="empty">No purchases this month.</p>
+      {% endif %}
+    </section>
+{% endblock %}
+
+{% block footer_text %}Statement for {{ s.month_label }}{% endblock %}
+
+{% block scripts %}
+  <!-- The numbers the chart needs, written by Flask (tojson makes them safe to put here) -->
+  <script id="chart-data" type="application/json">{{ {
+    "limit": s.spending_limit,
+    "categories": s.categories | map(attribute="name") | list,
+    "planned": s.categories | map(attribute="planned") | list,
+    "actual": s.categories | map(attribute="spent") | list
+  } | tojson }}</script>
+
+  <script>
+    // Colors come from static/colors.js; buildRings and createRingsChart from static/chart.js
+
+    // The two-ring chart, drawn at once (no animation) so it's ready to print,
+    // and at double resolution so it stays sharp in the PDF
+    const data = JSON.parse(document.getElementById("chart-data").textContent);
+    const rings = buildRings(data.limit, data.categories, data.planned, data.actual);
+    createRingsChart(document.getElementById("chart"), rings, {
+      animation: false,
+      devicePixelRatio: 2,
+      maintainAspectRatio: false // fill the fixed 200 × 200 box
+    });
+  </script>
+{% endblock %}
